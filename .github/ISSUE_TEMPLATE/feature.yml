@@ -1,0 +1,27 @@
+name: An idea
+description: Something phase should be able to do
+labels: [idea]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What would you like to say, and what should happen?
+      description: Two or three example sentences are worth more than a long description.
+      placeholder: |
+        "put the browser on the left and my notes on the right"
+        → both windows side by side
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you do it today?
+  - type: dropdown
+    id: skill
+    attributes:
+      label: Could a skill do it?
+      description: A skill is a Markdown file with instructions, see docs/SKILLS.md.
+      options:
+        - I do not know
+        - No, it needs code
+        - Yes, but it should come with phase

@@ -1,0 +1,23 @@
+[package]
+name = "phase-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "phase: engine (observe/act/safety/settle), MCP server, CLI connectors, client config writers"
+
+[dependencies]
+phase-types.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "io-util", "process", "fs", "io-std", "net"] }
+base64 = "0.22"
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+jpeg-encoder = "0.7"
+png = "0.18"
+font8x8 = { version = "0.3", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "io-util", "process", "fs", "test-util", "net"] }

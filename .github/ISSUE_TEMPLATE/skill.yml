@@ -1,0 +1,28 @@
+name: A skill
+description: Share a skill that works for you, or ask for one
+labels: [skill]
+body:
+  - type: input
+    id: title
+    attributes:
+      label: What is it for?
+      placeholder: Clean up the downloads folder
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: The file
+      description: The whole Markdown file. Leave it empty if you are asking for a skill. No private names, addresses or paths.
+      render: markdown
+  - type: textarea
+    id: tried
+    attributes:
+      label: Where did you try it?
+      description: App and its version, language of the app, which agent, how often it worked.
+  - type: checkboxes
+    id: ok
+    attributes:
+      label: Licence
+      options:
+        - label: The file may be added to phase under the MIT licence.

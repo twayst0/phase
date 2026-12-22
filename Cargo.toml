@@ -1,0 +1,32 @@
+[workspace]
+resolver = "2"
+members = ["crates/phase-types", "crates/phase-win", "crates/phase-engine", "crates/phase-app"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+phase-types = { path = "crates/phase-types" }
+phase-win = { path = "crates/phase-win" }
+phase-engine = { path = "crates/phase-engine" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+parking_lot = "0.12"
+log = "0.4"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+# (unwinding, not abort: a bug in one task or picture must not take the whole app down, it runs for weeks)
+
+[profile.dev]
+opt-level = 1
+debug = 1
+
+[profile.dev.package."*"]
+opt-level = 2

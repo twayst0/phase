@@ -1,0 +1,2 @@
+[2] menuitem "Dosya" @(16,26) 31x12
+[9] button "Kaydet" @(635,500) 70x20

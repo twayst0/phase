@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A security problem
+    url: https://github.com/twayst0/phase/security/advisories/new
+    about: Please report it in private, not as an issue.
+  - name: Something does not start or connect
+    url: https://github.com/twayst0/phase/blob/main/docs/TROUBLESHOOTING.md
+    about: The usual causes, with the way out of each.

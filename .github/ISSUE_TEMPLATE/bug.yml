@@ -1,0 +1,77 @@
+name: Something went wrong
+description: phase did the wrong thing, nothing, or something else than you said
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        phase sees your whole screen, so its logs can contain names, messages and window titles.
+        **Read everything you paste here once more and remove what is private.**
+  - type: textarea
+    id: said
+    attributes:
+      label: What did you say or type?
+      description: The exact sentence, in the language you used.
+      placeholder: open my downloads and sort them by date
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what should have happened?
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Which agent or client was at work?
+      options:
+        - None (phase did it by itself)
+        - Antigravity CLI, started by phase
+        - Claude Code, started by phase
+        - Codex, started by phase
+        - Gemini CLI, started by phase
+        - Antigravity (over MCP)
+        - Claude Desktop (over MCP)
+        - Claude Code (over MCP)
+        - Codex (over MCP)
+        - Cursor / Grok Build (over MCP)
+        - VS Code (over MCP)
+        - Another MCP client
+        - I do not know
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: In which app or on which site?
+      placeholder: File Explorer / Firefox / a game
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Press Win+R, type winver.
+      placeholder: Windows 11 25H2
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of phase-cli doctor
+      description: It contains the path of your user folder and the title of the window in front. Replace them if you like.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: The part of the log around it
+      description: "%LOCALAPPDATA%\\phase\\logs\\phase.log (or mcp.log). Only the lines around the problem, without private things."
+      render: text
+  - type: checkboxes
+    id: clean
+    attributes:
+      label: Private data
+      options:
+        - label: I removed names, messages, account names and paths that are nobody's business.
+          required: true

@@ -1,0 +1,520 @@
+[
+  {
+    "name": "observe",
+    "description": "Get the current view: active window, focus, open windows, numbered UI elements and a screenshot with the numbers drawn on it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "hybrid",
+            "vision",
+            "text"
+          ],
+          "description": "hybrid = elements + screenshot (default), vision = screenshot only, text = elements only."
+        },
+        "max_elements": {
+          "type": "integer",
+          "description": "Max UI elements to list (120 if omitted)."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "act",
+    "description": "Run a batch of actions in order and return per-action results plus the NEW view (no separate observe needed). Action fields: click{id|x,y|text (the visible words of what to click),button,count,modifiers,hold_ms} move{id|x,y|text,ms} drag{id|text|x,y,to_id|to_text|to_x,to_y,drop:before|after,via_id|via_text,path,modifiers} (picks up, moves and drops like a hand; via = pause there first, e.g. a taskbar button that brings the drop window up) select{text|x,y,to_text|to_x,to_y} (selects text) type{text,id?|x,y?,clear?,enter?,mode:auto|keys|paste|human} key{keys,repeat?,hold_ms?} scroll{id?|x,y?,direction,amount,unit:notch|line|page} wait{text (until it appears)|until:'gone'+text|ms} (phase already waits after every action until the screen settles — no ms waits needed) focus{window|pid} launch{app name: phase opens it like a person via Start; for web sites type into the browser address bar instead} highlight{id|x,y,label} clipboard{op:get|set,text?} window{op:focus|minimize|maximize|restore|close|move|resize,window?|pid?,x,y,w,h} answer{text,id?|x,y?} (your answer to a question: runs over the screen like the words of a song while phase reads it aloud) draw{shape:circle|box|underline|arrow|spot,id|text (the words it goes around)|x,y,w?,h?,label?} (draws on the screen around something to show it) dock{place:top-left|top|top-right|left|center|right|bottom-left|bottom|bottom-right|default} (moves phase's own bar / logo) capture{of:screen|window|id|x,y,w,h} (takes a screenshot for the user: PNG in Pictures, also on the clipboard; not for looking yourself) rest{} (phase stops listening and hides: \"kendini kapat\") look{id|text|x,y,w,h} (a sharp picture of one part of the screen in full resolution: small print, a board, a chart) repeat{actions:[…one round…],times?,until?:words that appear,gone?:words that go away,seconds?,pause_ms?,keep?} (phase carries the round out again and again by itself, without a model turn each time: games, feeds, reloading, waiting; ends by itself when nothing changes any more; keep = goes on while you think, up to your next act) done{text,did?,over?} (last action of your final batch: ends the task, text = one short sentence for the user; did = the numbers of the instruction's parts you carried out; over = for a game or 'until …': the words on the screen that show that it is over). x,y are pixels of the latest screenshot. Remaining targeted actions are skipped if the screen changes a lot mid-batch.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "description": "One action. Give `type` plus the fields that action uses.",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "click",
+                  "move",
+                  "drag",
+                  "select",
+                  "type",
+                  "key",
+                  "scroll",
+                  "wait",
+                  "focus",
+                  "launch",
+                  "highlight",
+                  "clipboard",
+                  "window",
+                  "repeat",
+                  "look",
+                  "done",
+                  "answer",
+                  "draw",
+                  "dock",
+                  "capture",
+                  "rest",
+                  "ask"
+                ],
+                "description": "Action kind."
+              },
+              "id": {
+                "type": "integer",
+                "description": "Target element id from the latest view (preferred over x,y; `icon` ids are icons phase found in the screenshot)."
+              },
+              "x": {
+                "type": "number",
+                "description": "Target x in screenshot pixels (when no id)."
+              },
+              "y": {
+                "type": "number",
+                "description": "Target y in screenshot pixels (when no id)."
+              },
+              "to_id": {
+                "type": "integer",
+                "description": "drag: destination element id."
+              },
+              "to_x": {
+                "type": "number",
+                "description": "drag: destination x."
+              },
+              "to_y": {
+                "type": "number",
+                "description": "drag: destination y."
+              },
+              "to_text": {
+                "type": "string",
+                "description": "drag: visible words of the drop target."
+              },
+              "drop": {
+                "type": "string",
+                "enum": [
+                  "on",
+                  "before",
+                  "after"
+                ],
+                "description": "drag: on the target (default), or next to it to reorder a list, tabs or cards."
+              },
+              "via_id": {
+                "type": "integer",
+                "description": "drag: element to pause over on the way (a taskbar button, a folder that opens)."
+              },
+              "via_text": {
+                "type": "string",
+                "description": "drag: the same by its visible words."
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number",
+                      "description": "x in screenshot pixels."
+                    },
+                    "y": {
+                      "type": "number",
+                      "description": "y in screenshot pixels."
+                    }
+                  }
+                },
+                "description": "drag: a pen stroke through these points (drawing, lasso) instead of start and end."
+              },
+              "button": {
+                "type": "string",
+                "enum": [
+                  "left",
+                  "right",
+                  "middle"
+                ],
+                "description": "click: mouse button (left if omitted)."
+              },
+              "count": {
+                "type": "integer",
+                "description": "click: 1, 2 (double) or 3 (triple)."
+              },
+              "modifiers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "click/drag/scroll: keys held, e.g. [\"ctrl\"] or [\"shift\"]; scroll with [\"ctrl\"] zooms at that place."
+              },
+              "text": {
+                "type": "string",
+                "description": "type: text to type (unicode OK; clicks id or x,y first if given). click / move / drag without id or x,y: the visible words of the target. clipboard set: the text. wait: text to wait for."
+              },
+              "clear": {
+                "type": "boolean",
+                "description": "type: select all and replace existing text first."
+              },
+              "enter": {
+                "type": "boolean",
+                "description": "type: press Enter after typing."
+              },
+              "keys": {
+                "type": "string",
+                "description": "key: combo like \"ctrl+l\", \"alt+tab\", \"enter\", \"win\"."
+              },
+              "repeat": {
+                "type": "integer",
+                "description": "key: repeat count."
+              },
+              "direction": {
+                "type": "string",
+                "enum": [
+                  "up",
+                  "down",
+                  "left",
+                  "right"
+                ],
+                "description": "scroll: direction."
+              },
+              "amount": {
+                "type": "integer",
+                "description": "scroll: wheel notches (5 if omitted)."
+              },
+              "ms": {
+                "type": "integer",
+                "description": "wait / highlight: milliseconds; move: hover dwell; wait text/gone: timeout."
+              },
+              "until": {
+                "type": "string",
+                "description": "wait: 'change' = screen changes, 'text' = an element/window with `text` appears, 'gone' = it disappears (ms = timeout). repeat: words that end it when they appear."
+              },
+              "window": {
+                "type": "string",
+                "description": "focus/window: part of the window title or app name (window ops default to the active window)."
+              },
+              "app": {
+                "type": "string",
+                "description": "launch: app name to open from Start (e.g. 'notepad'), a file/app path, or an https:// URL."
+              },
+              "label": {
+                "type": "string",
+                "description": "highlight: short label drawn on screen for the user."
+              },
+              "hold_ms": {
+                "type": "integer",
+                "description": "click: press and hold this long (long-press); key: hold the combo this long."
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "keys",
+                  "paste",
+                  "human"
+                ],
+                "description": "type: auto (default), keys (unicode keystrokes), paste (clipboard), human (natural typing speed)."
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "notch",
+                  "line",
+                  "page"
+                ],
+                "description": "scroll: unit of amount (notch if omitted)."
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "get",
+                  "set",
+                  "focus",
+                  "minimize",
+                  "maximize",
+                  "restore",
+                  "close",
+                  "move",
+                  "resize"
+                ],
+                "description": "clipboard: get|set. window: focus|minimize|maximize|restore|close|move|resize."
+              },
+              "pid": {
+                "type": "integer",
+                "description": "focus/window: exact process id of the window."
+              },
+              "w": {
+                "type": "integer",
+                "description": "window resize / look: width in screenshot pixels."
+              },
+              "h": {
+                "type": "integer",
+                "description": "window resize / look: height in screenshot pixels."
+              },
+              "shape": {
+                "type": "string",
+                "enum": [
+                  "circle",
+                  "box",
+                  "underline",
+                  "arrow",
+                  "spot"
+                ],
+                "description": "draw: the shape (circle if omitted)."
+              },
+              "place": {
+                "type": "string",
+                "description": "dock: where phase's own bar goes, e.g. top-right."
+              },
+              "of": {
+                "type": "string",
+                "enum": [
+                  "screen",
+                  "window"
+                ],
+                "description": "capture: the whole screen (default) or the window in front."
+              },
+              "did": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "description": "done: numbers of the parts of a long instruction that were carried out, e.g. [1,2,3]."
+              },
+              "question": {
+                "type": "string",
+                "description": "ask: one short question for the user (only when the task cannot sensibly go on without their choice)."
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "ask: 2–4 short answers the user can pick with one tap."
+              },
+              "actions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "One action of the round, with the same fields as above.",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "description": "Action kind, e.g. key, click, scroll, type, wait."
+                    },
+                    "keys": {
+                      "type": "string",
+                      "description": "key: the combo."
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "click: visible words; type: the text."
+                    },
+                    "id": {
+                      "type": "integer",
+                      "description": "Target element id."
+                    },
+                    "direction": {
+                      "type": "string",
+                      "description": "scroll: up|down|left|right."
+                    },
+                    "amount": {
+                      "type": "integer",
+                      "description": "scroll: notches."
+                    },
+                    "unit": {
+                      "type": "string",
+                      "description": "scroll: notch|line|page."
+                    },
+                    "enter": {
+                      "type": "boolean",
+                      "description": "type: press Enter after typing."
+                    },
+                    "ms": {
+                      "type": "integer",
+                      "description": "wait: milliseconds."
+                    }
+                  }
+                },
+                "description": "repeat: the actions of one round."
+              },
+              "times": {
+                "type": "integer",
+                "description": "repeat: how many rounds."
+              },
+              "seconds": {
+                "type": "number",
+                "description": "repeat: at most this long (up to 50; default 30)."
+              },
+              "pause_ms": {
+                "type": "integer",
+                "description": "repeat: pause between two rounds."
+              },
+              "gone": {
+                "type": "string",
+                "description": "repeat: words that end it when they are gone."
+              },
+              "keep": {
+                "type": "boolean",
+                "description": "repeat: go on in the background while you think, up to your next act."
+              },
+              "over": {
+                "type": "string",
+                "description": "done: for a game or 'until …': the words on the screen that show that it is over."
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "description": "Actions to run in order."
+        },
+        "observe_after": {
+          "type": "boolean",
+          "description": "Return the new view after the batch (true if omitted)."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "hybrid",
+            "vision",
+            "text"
+          ],
+          "description": "hybrid = elements + screenshot (default), vision = screenshot only, text = elements only."
+        }
+      },
+      "required": [
+        "actions"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "screenshot",
+    "description": "Screenshot only (no element list).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "max_width": {
+          "type": "integer",
+          "description": "Optional max image width in pixels."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "find",
+    "description": "Find UI elements whose name/value matches the query (text only, very cheap). Returns ids for `act`.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Text to look for in element names/values."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Max results (10 if omitted)."
+        }
+      },
+      "required": [
+        "query"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "windows",
+    "description": "List open top-level windows (title and process).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "description": "Max windows to list (30 if omitted)."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "highlight",
+    "description": "Point something out to the user with a labeled highlight on screen (no input is sent).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "Text shown next to the highlight."
+        },
+        "id": {
+          "type": "integer",
+          "description": "Element id to highlight."
+        },
+        "x": {
+          "type": "number",
+          "description": "x in screenshot pixels (when no id)."
+        },
+        "y": {
+          "type": "number",
+          "description": "y in screenshot pixels (when no id)."
+        },
+        "ms": {
+          "type": "integer",
+          "description": "How long to show it (2500 if omitted)."
+        }
+      },
+      "required": [
+        "label"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "status",
+    "description": "Agent status: idle / running / paused / stopped.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "verbose": {
+          "type": "boolean",
+          "description": "Include capture/backend details."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  }
+]

@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 300" width="420" height="300" role="img" aria-labelledby="t d" font-family="Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif">
+<title id="t">A skill is a short Markdown file</title>
+<desc id="d">A file called invoices.md with the words it answers to and three steps. phase follows the steps one by one while three scanned files below are saved and get their dates as names.</desc>
+<style>
+@keyframes a1{0%{opacity:0}10%{opacity:0;animation-timing-function:cubic-bezier(.22,.61,.36,1)}12.5%{opacity:1}25%{opacity:1;animation-timing-function:cubic-bezier(.4,0,.2,1)}28%{opacity:0}100%{opacity:0}}.a1{animation:a1 10s linear infinite}
+@keyframes a2{0%{opacity:1}25%{opacity:1;animation-timing-function:cubic-bezier(.4,0,.2,1)}26.2%{opacity:0}96%{opacity:0;animation-timing-function:cubic-bezier(.4,0,.2,1)}99%{opacity:1}100%{opacity:1}}.a2{animation:a2 10s linear infinite}
+@keyframes a3{0%{opacity:0;transform:scale(.5)}25%{opacity:0;transform:scale(.5);animation-timing-function:cubic-bezier(.22,.61,.36,1)}28%{opacity:1;transform:none}94%{opacity:1;transform:none;animation-timing-function:cubic-bezier(.4,0,.2,1)}97%{opacity:0;transform:none}100%{opacity:0;transform:scale(.5)}}.a3{animation:a3 10s linear infinite;transform-box:fill-box;transform-origin:50% 50%}
+@keyframes a4{0%{opacity:0}27%{opacity:0;animation-timing-function:cubic-bezier(.22,.61,.36,1)}29.5%{opacity:1}50%{opacity:1;animation-timing-function:cubic-bezier(.4,0,.2,1)}53%{opacity:0}100%{opacity:0}}.a4{animation:a4 10s linear infinite}
+@keyframes a5{0%{opacity:1}50%{opacity:1;animation-timing-function:cubic-bezier(.4,0,.2,1)}51.2%{opacity:0}96%{opacity:0;animation-timing-function:cubic-bezier(.4,0,.2,1)}99%{opacity:1}100%{opacity:1}}.a5{animation:a5 10s linear infinite}
+@keyframes a6{0%{opacity:0;transform:scale(.5)}50%{opacity:0;transform:scale(.5);animation-timing-function:cubic-bezier(.22,.61,.36,1)}53%{opacity:1;transform:none}94%{opacity:1;transform:none;animation-timing-function:cubic-bezier(.4,0,.2,1)}97%{opacity:0;transform:none}100%{opacity:0;transform:scale(.5)}}.a6{animation:a6 10s linear infinite;transform-box:fill-box;transform-origin:50% 50%}
+@keyframes a7{0%{opacity:0}52%{opacity:0;animation-timing-function:cubic-bezier(.22,.61,.36,1)}54.5%{opacity:1}74%{opacity:1;animation-timing-function:cubic-bezier(.4,0,.2,1)}77%{opacity:0}100%{opacity:0}}.a7{animation:a7 10s linear infinite}
+@keyframes a8{0%{opacity:1}74%{opacity:1;animation-timing-function:cubic-bezier(.4,0,.2,1)}75.2%{opacity:0}96%{opacity:0;animation-timing-function:cubic-bezier(.4,0,.2,1)}99%{opacity:1}100%{opacity:1}}.a8{animation:a8 10s linear infinite}
+@keyframes a9{0%{opacity:0;transform:scale(.5)}74%{opacity:0;transform:scale(.5);animation-timing-function:cubic-bezier(.22,.61,.36,1)}77%{opacity:1;transform:none}94%{opacity:1;transform:none;animation-timing-function:cubic-bezier(.4,0,.2,1)}97%{opacity:0;transform:none}100%{opacity:0;transform:scale(.5)}}.a9{animation:a9 10s linear infinite;transform-box:fill-box;transform-origin:50% 50%}
+@keyframes a10{0%{opacity:0;transform:translateY(-14px)}30%{opacity:0;transform:translateY(-14px);animation-timing-function:cubic-bezier(.22,.61,.36,1)}34%{opacity:1;transform:none}94%{opacity:1;transform:none;animation-timing-function:cubic-bezier(.4,0,.2,1)}97%{opacity:0;transform:none}100%{opacity:0;transform:translateY(-14px)}}.a10{animation:a10 10s linear infinite}
+@keyframes a11{0%{opacity:1}55%{opacity:1;animation-timing-function:cubic-bezier(.4,0,.2,1)}56.5%{opacity:0}98%{opacity:0}98.1%{opacity:1}100%{opacity:1}}.a11{animation:a11 10s linear infinite}
+@keyframes a12{0%{opacity:0}56.2%{opacity:0;animation-timing-function:cubic-bezier(.4,0,.2,1)}58.5%{opacity:1}98%{opacity:1}98.1%{opacity:0}100%{opacity:0}}.a12{animation:a12 10s linear infinite}
+@keyframes a13{0%{opacity:0;transform:translateY(-14px)}35.5%{opacity:0;transform:translateY(-14px);animation-timing-function:cubic-bezier(.22,.61,.36,1)}39.5%{opacity:1;transform:none}94%{opacity:1;transform:none;animation-timing-function:cubic-bezier(.4,0,.2,1)}97%{opacity:0;transform:none}100%{opacity:0;transform:translateY(-14px)}}.a13{animation:a13 10s linear infinite}
+@keyframes a14{0%{opacity:1}60.5%{opacity:1;animation-timing-function:cubic-bezier(.4,0,.2,1)}62%{opacity:0}98%{opacity:0}98.1%{opacity:1}100%{opacity:1}}.a14{animation:a14 10s linear infinite}
+@keyframes a15{0%{opacity:0}61.7%{opacity:0;animation-timing-function:cubic-bezier(.4,0,.2,1)}64%{opacity:1}98%{opacity:1}98.1%{opacity:0}100%{opacity:0}}.a15{animation:a15 10s linear infinite}
+@keyframes a16{0%{opacity:0;transform:translateY(-14px)}41%{opacity:0;transform:translateY(-14px);animation-timing-function:cubic-bezier(.22,.61,.36,1)}45%{opacity:1;transform:none}94%{opacity:1;transform:none;animation-timing-function:cubic-bezier(.4,0,.2,1)}97%{opacity:0;transform:none}100%{opacity:0;transform:translateY(-14px)}}.a16{animation:a16 10s linear infinite}
+@keyframes a17{0%{opacity:1}66%{opacity:1;animation-timing-function:cubic-bezier(.4,0,.2,1)}67.5%{opacity:0}98%{opacity:0}98.1%{opacity:1}100%{opacity:1}}.a17{animation:a17 10s linear infinite}
+@keyframes a18{0%{opacity:0}67.2%{opacity:0;animation-timing-function:cubic-bezier(.4,0,.2,1)}69.5%{opacity:1}98%{opacity:1}98.1%{opacity:0}100%{opacity:0}}.a18{animation:a18 10s linear infinite}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<defs>
+<linearGradient id="desk" x1="0" y1="0" x2=".5" y2="1"><stop offset="0" stop-color="#2D2723"/><stop offset="1" stop-color="#1F1A17"/></linearGradient>
+<filter id="sh" x="-20%" y="-40%" width="140%" height="190%"><feGaussianBlur stdDeviation="11"/></filter>
+</defs>
+<rect x="0" y="0" width="420" height="300" rx="16" fill="url(#desk)"/>
+<rect x=".75" y=".75" width="418.5" height="298.5" rx="15.25" fill="none" stroke="#FFEBDC" stroke-opacity=".08" stroke-width="1.5"/>
+<rect x="25" y="25" width="370" height="179" rx="12" fill="#000000" opacity="0.37" filter="url(#sh)"/>
+<path d="M34 16h338l26 26v142a12 12 0 0 1 -12 12h-352a12 12 0 0 1 -12 -12v-156a12 12 0 0 1 12 -12z" fill="#38302B" stroke="#FFEBDC" stroke-opacity=".10"/><path d="M372 16v18a8 8 0 0 0 8 8h18z" fill="#4C423B"/>
+<text x="42" y="47" font-size="17" fill="#F3EBE4" font-weight="600">invoices.md</text>
+<text x="42" y="72" font-size="15.5" fill="#BDB0A6">when: invoice, month end</text>
+<path d="M42 85h336" stroke="#FFEBDC" stroke-opacity=".16"/>
+<rect x="34" y="96" width="352" height="28" rx="8" fill="#553829" class="a1" opacity="0"/>
+<text x="50" y="116" font-size="17" fill="#BDB0A6" text-anchor="middle" class="a2" opacity="0">1</text>
+<path d="M44 110l4.2 4.6l8 -9" fill="none" stroke="#D9794E" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" class="a3"/>
+<text x="70" y="116" font-size="17" fill="#F3EBE4">Open the mail folder</text>
+<rect x="34" y="125" width="352" height="28" rx="8" fill="#553829" class="a4" opacity="0"/>
+<text x="50" y="145" font-size="17" fill="#BDB0A6" text-anchor="middle" class="a5" opacity="0">2</text>
+<path d="M44 139l4.2 4.6l8 -9" fill="none" stroke="#D9794E" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" class="a6"/>
+<text x="70" y="145" font-size="17" fill="#F3EBE4">Save every PDF</text>
+<rect x="34" y="154" width="352" height="28" rx="8" fill="#553829" class="a7" opacity="0"/>
+<text x="50" y="174" font-size="17" fill="#BDB0A6" text-anchor="middle" class="a8" opacity="0">3</text>
+<path d="M44 168l4.2 4.6l8 -9" fill="none" stroke="#D9794E" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" class="a9"/>
+<text x="70" y="174" font-size="17" fill="#F3EBE4">Name them by date</text>
+<g class="a10"><path d="M72 217a5 5 0 0 1 5 -5h15l12 12v27a5 5 0 0 1 -5 5h-22a5 5 0 0 1 -5 -5z" fill="#38302B" stroke="#85776C" stroke-width="1.5" stroke-linejoin="round"/><path d="M92 212v8a4 4 0 0 0 4 4h8" fill="none" stroke="#85776C" stroke-width="1.5"/><rect x="79" y="233" width="18" height="4" rx="2" fill="#D9794E"/><rect x="79" y="241" width="12" height="4" rx="2" fill="#5F534A"/><text x="88" y="280" font-size="17" fill="#BDB0A6" text-anchor="middle" class="a11" opacity="0">scan 1</text><text x="88" y="280" font-size="17" fill="#F3EBE4" text-anchor="middle" class="a12">Nov 3</text></g>
+<g class="a13"><path d="M194 217a5 5 0 0 1 5 -5h15l12 12v27a5 5 0 0 1 -5 5h-22a5 5 0 0 1 -5 -5z" fill="#38302B" stroke="#85776C" stroke-width="1.5" stroke-linejoin="round"/><path d="M214 212v8a4 4 0 0 0 4 4h8" fill="none" stroke="#85776C" stroke-width="1.5"/><rect x="201" y="233" width="18" height="4" rx="2" fill="#D9794E"/><rect x="201" y="241" width="12" height="4" rx="2" fill="#5F534A"/><text x="210" y="280" font-size="17" fill="#BDB0A6" text-anchor="middle" class="a14" opacity="0">scan 2</text><text x="210" y="280" font-size="17" fill="#F3EBE4" text-anchor="middle" class="a15">Nov 14</text></g>
+<g class="a16"><path d="M316 217a5 5 0 0 1 5 -5h15l12 12v27a5 5 0 0 1 -5 5h-22a5 5 0 0 1 -5 -5z" fill="#38302B" stroke="#85776C" stroke-width="1.5" stroke-linejoin="round"/><path d="M336 212v8a4 4 0 0 0 4 4h8" fill="none" stroke="#85776C" stroke-width="1.5"/><rect x="323" y="233" width="18" height="4" rx="2" fill="#D9794E"/><rect x="323" y="241" width="12" height="4" rx="2" fill="#5F534A"/><text x="332" y="280" font-size="17" fill="#BDB0A6" text-anchor="middle" class="a17" opacity="0">scan 3</text><text x="332" y="280" font-size="17" fill="#F3EBE4" text-anchor="middle" class="a18">Nov 28</text></g>
+</svg>

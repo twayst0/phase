@@ -1,0 +1,15 @@
+# Changelog
+
+## phase 1
+
+The first public version.
+
+- **Say it or type it.** The bar at the bottom of the screen takes a sentence and does it. Steps that only open something begin while you are still speaking.
+- **Many things need no model.** Apps and sites, searches, scrolling, tabs, windows, volume and music keys, screenshots, sums, the clock, reminders, undo.
+- **Everything else goes to your own agent.** phase starts Antigravity CLI, Claude Code, Codex or Gemini CLI with the subscription you already have. No API key.
+- **Works from the outside, too.** `phase.exe mcp` is an MCP server for Claude Code, Claude Desktop, Antigravity, Codex, Cursor / Grok Build, VS Code, Gemini CLI and every other MCP client.
+- **Its own cursor.** You see every step. Your mouse and keyboard stay yours; Esc stops everything.
+- **Skills.** Short Markdown files that teach phase a job. Built-in ones come with it; yours live in `%APPDATA%\phase\skills`.
+- **Long tasks go on until they are done.** `repeat` runs a short pattern locally, `look` shows a part of the screen in full resolution.
+- **Answers run along like song lyrics** while the voice reads them. Speech in more than 40 languages, a wake word, a clock, a stopwatch and a countdown on the screen.
+- **Careful by default.** Confirmation cards before buttons such as Send, Pay and Delete; password managers and crypto wallets are off limits.

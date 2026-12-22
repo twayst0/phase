@@ -1,0 +1,103 @@
+name: Release
+
+# git tag phase-1 && git push origin phase-1
+# Builds, tests and attests the files and leaves a DRAFT release; a person looks at it and publishes it.
+
+on:
+  push:
+    tags: ["phase-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Build phase for Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write           # create the draft release
+      id-token: write           # sign the attestation
+      attestations: write       # store it
+      artifact-metadata: write
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      # phase.exe must start on a fresh Windows without the Visual C++ runtime
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Build the interface
+        working-directory: ui-src
+        run: |
+          npm ci --no-audit --no-fund
+          npx vite build
+
+      - name: Build phase.exe
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add $env:TARGET
+          cargo build --locked --release --target $env:TARGET -p phase-app
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Put the files together
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "target\$env:TARGET\release\phase.exe", "target\$env:TARGET\release\phase-cli.exe", LICENSE dist
+          $cargo = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+          $dll = Get-ChildItem (Join-Path $cargo 'registry\src\*\webview2-com-sys-*\x64\WebView2Loader.dll') |
+            Sort-Object FullName | Select-Object -Last 1
+          if (-not $dll) { throw 'WebView2Loader.dll was not found in the cargo registry' }
+          Copy-Item $dll.FullName dist
+
+      - name: Self-test
+        run: |
+          .\dist\phase-cli.exe selftest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Zip and checksums
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force out | Out-Null
+          Compress-Archive -Path dist\* -DestinationPath out\phase-windows-x64.zip
+          $lines = @()
+          $lines += "{0}  phase-windows-x64.zip" -f (Get-FileHash out\phase-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
+          foreach ($f in 'phase.exe', 'phase-cli.exe', 'WebView2Loader.dll') {
+            $lines += "{0}  {1}" -f (Get-FileHash "dist\$f" -Algorithm SHA256).Hash.ToLower(), $f
+          }
+          [IO.File]::WriteAllText("$PWD\out\SHA256SUMS", ($lines -join "`n") + "`n")
+          Get-Content out\SHA256SUMS
+
+      - name: Attest where the files come from
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            out/phase-windows-x64.zip
+            dist/phase.exe
+            dist/phase-cli.exe
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:GITHUB_REF_NAME
+          $notes = @"
+          Download ``phase-windows-x64.zip``, unpack it, start ``phase.exe``. Windows 10 or 11, 64-bit.
+
+          - [Install](https://github.com/$env:GITHUB_REPOSITORY/blob/$tag/docs/INSTALL.md)
+          - [Connect your agent](https://github.com/$env:GITHUB_REPOSITORY/blob/$tag/docs/CONNECT.md)
+          - [What is new](https://github.com/$env:GITHUB_REPOSITORY/blob/$tag/CHANGELOG.md)
+
+          Check the download: ``gh attestation verify phase-windows-x64.zip --repo $env:GITHUB_REPOSITORY``
+          "@
+          [IO.File]::WriteAllText("$PWD\notes.md", $notes)
+          gh release create $tag out/phase-windows-x64.zip out/SHA256SUMS --repo $env:GITHUB_REPOSITORY --draft --verify-tag --title ($tag -replace '-', ' ') --notes-file notes.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

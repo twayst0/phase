@@ -1,0 +1,14 @@
+Active window: Adsız - Not Defteri — çok boşluklu (notepad.exe)
+Keyboard focus: edit "Metin düzenleyici"
+Open windows: Adsız - Not Defteri | Gelen Kutusu - Posta (minimized)
+Elements (coordinates are pixels of the 1280x720 screenshot (x right, y down)):
+[1] tab "Sekme 1" @(28,8) 51x13
+[2] menuitem "Dosya" @(16,26) 31x12
+[3] edit "Metin düzenleyici" value='merhaba "dünya" it\'s' FOCUSED @(480,240) 950x400
+[4] document "Belge" value="a\\b 'q'" @(480,285) 960x450
+[5] listitem "Çok uzun bir liste öğesi adı ki altmış karakteri kesinlikle…" @(383,104) 166x9
+[6] radio "Seçenek A" disabled @(155,155) 10x10
+[7] edit "Parola" PASSWORD @(325,258) 150x16
+[8] checkbox @(354,354) 8x8
+[9] button "Kaydet" @(635,500) 70x20
+[10] link "Yardım ve destek" @(30,509) 39x15

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<title>phase-tts</title>
+<meta name="viewport" content="width=device-width">
+<style>html,body{margin:0;background:#EEE7E0;color:#6E625A;font:12px system-ui,sans-serif}p{margin:8px}</style>
+<p id="s">phase · sesli cevap</p>
+<script>
+// phase spoken answers (v1.7): Edge's natural voices ("Microsoft Emel Online (Natural)") through
+// the browser's own speechSynthesis. Runs in phase's own invisible Edge window and talks to phase
+// over the UI WebSocket:
+//   phase → {type:"tts_ctl", say:{id, text, lang}} · {type:"tts_ctl", stop:true}
+//   page  → {type:"tts_hello", voice} · {type:"tts_event", id, state: start|word|end|error, voice?, at?}
+(() => {
+  const T = new URLSearchParams(location.search).get('t') || '';
+  const syn = window.speechSynthesis;
+  let ws = null, now = 0;
+  const send = o => { try { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); } catch (e) { /* */ } };
+
+  /** The best voice of a language: natural ones first, a woman's before a man's (Emel, Aria). */
+  function pick(lang) {
+    const full = lang.toLowerCase(), l = full.split('-')[0];
+    const of = (syn ? syn.getVoices() : []).filter(v => v.lang.toLowerCase().split(/[-_]/)[0] === l);
+    const natural = of.filter(v => /natural/i.test(v.name));
+    const home = full.includes('-') ? full : l === 'en' ? 'en-us' : `${l}-${l}`;
+    return natural.find(v => v.lang.toLowerCase() === home && /emel|aria|jenny/i.test(v.name)) || natural.find(v => v.lang.toLowerCase() === home) || natural[0] || null;
+  }
+
+  // the list of voices arrives a moment after the page
+  let told = false;
+  function hello(force) {
+    const v = pick('tr') || pick('en') || pick((navigator.language || 'en'));
+    if (!v && !force) return;
+    if (told && !v) return;
+    told = true;
+    send({ type: 'tts_hello', voice: v ? v.name : '' });
+  }
+  if (syn) syn.onvoiceschanged = () => hello(false);
+
+  function connect() {
+    ws = new WebSocket(`ws://${location.host}/ws?t=${encodeURIComponent(T)}&role=tts`);
+    ws.onopen = () => { told = false; hello(false); setTimeout(() => hello(true), 2500); };
+    ws.onmessage = m => {
+      let d; try { d = JSON.parse(m.data); } catch (e) { return; }
+      if (d.type !== 'tts_ctl') return;
+      if (d.stop) { now = 0; if (syn) syn.cancel(); return; }
+      if (d.say) say(d.say);
+    };
+    ws.onclose = () => { if (syn) syn.cancel(); setTimeout(connect, 700); };
+  }
+
+  function say(s) {
+    const v = pick(s.lang || 'tr');
+    if (!v) { send({ type: 'tts_event', id: s.id, state: 'error', error: 'no-voice' }); return; }
+    syn.cancel();
+    now = s.id;
+    // long texts stop halfway in one piece: a sentence or two at a time
+    const parts = s.text.match(/[^]+?(?:[.!?…]+(?=\s|$)|$)\s*/g) || [s.text]; // (not inside 1.740)
+    const bits = [];
+    for (const p of parts) {
+      if (bits.length && (bits[bits.length - 1] + p).length < 220) bits[bits.length - 1] += p;
+      else bits.push(p);
+    }
+    let started = false, off = 0;
+    bits.forEach((b, i) => {
+      const u = new SpeechSynthesisUtterance(b.trim());
+      // where this piece stands in the whole text: the words on the screen follow the voice
+      const from = off + b.length - b.trimStart().length;
+      off += b.length;
+      u.onboundary = e => { if (now === s.id && (!e.name || e.name === 'word')) send({ type: 'tts_event', id: s.id, state: 'word', at: from + (e.charIndex || 0) }); };
+      u.voice = v; u.lang = v.lang; u.rate = 1.08;
+      u.onstart = () => { if (!started && now === s.id) { started = true; send({ type: 'tts_event', id: s.id, state: 'start', voice: v.name }); } };
+      u.onend = () => { if (i === bits.length - 1 && now === s.id) { now = 0; send({ type: 'tts_event', id: s.id, state: 'end' }); } };
+      u.onerror = e => { if (now === s.id && e.error !== 'interrupted' && e.error !== 'canceled') { now = 0; syn.cancel(); send({ type: 'tts_event', id: s.id, state: 'error', error: e.error || 'error' }); } };
+      syn.speak(u);
+    });
+  }
+
+  connect();
+})();
+</script>
+</html>

@@ -1,0 +1,11 @@
+[package]
+name = "phase-types"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "phase: shared types and the platform traits (Backend, Overlay, InputWatch)"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  tests:
+    name: Interface and engine (Ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build the interface
+        working-directory: ui-src
+        run: |
+          npm ci --no-audit --no-fund
+          npx svelte-check --tsconfig ./tsconfig.json --threshold error
+          npx vite build
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      # phase-win is the Windows layer; everything else runs on the simulated desktop
+      - name: Tests
+        run: cargo test --locked --workspace --exclude phase-win
+
+  windows:
+    name: phase.exe (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build the interface
+        working-directory: ui-src
+        run: |
+          npm ci --no-audit --no-fund
+          npx vite build
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --locked --release --target x86_64-pc-windows-msvc -p phase-app
+      # starts "phase.exe mcp" on the simulated desktop and talks MCP to it
+      - name: Self-test
+        run: .\target\x86_64-pc-windows-msvc\release\phase-cli.exe selftest
+      - uses: actions/upload-artifact@v7
+        with:
+          name: phase-windows-x64-unreleased
+          path: |
+            target/x86_64-pc-windows-msvc/release/phase.exe
+            target/x86_64-pc-windows-msvc/release/phase-cli.exe
+          retention-days: 7
+          if-no-files-found: error

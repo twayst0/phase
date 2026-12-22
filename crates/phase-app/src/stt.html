@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<title>phase-stt</title>
+<meta name="viewport" content="width=device-width">
+<style>html,body{margin:0;background:#EEE7E0;color:#6E625A;font:12px system-ui,sans-serif}p{margin:8px}</style>
+<p id="s">phase · ses</p>
+<script>
+// phase speech recognition (v0.6.4): Google's recognizer through the browser's
+// webkitSpeechRecognition (continuous, interim results). This page runs in phase's own invisible
+// Chrome/Edge app window and talks to phase over the UI WebSocket:
+//   phase → {type:"stt_ctl", on, lang}
+//   page  → {type:"stt_hello", supported, ua} · {type:"stt_event", state, text?, error?}
+// state: listening | speech | partial | final | error | ended
+(() => {
+  const qs = new URLSearchParams(location.search);
+  const T = qs.get('t') || '';
+  let lang = qs.get('lang') || 'tr-TR';
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const out = document.getElementById('s');
+  let ws = null, want = false, rec = null, running = false, restarts = 0, lastStart = 0, quickEnds = [], heardAt = Date.now(), offline = 0;
+  const born = Date.now();
+
+  const send = o => { try { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); } catch (e) { /* */ } };
+  const ev = (state, extra) => { heardAt = Date.now(); send(Object.assign({ type: 'stt_event', state }, extra || {})); };
+
+  function connect() {
+    ws = new WebSocket(`ws://${location.host}/ws?t=${encodeURIComponent(T)}&role=stt`);
+    ws.onopen = () => send({ type: 'stt_hello', supported: !!SR, ua: navigator.userAgent });
+    ws.onmessage = m => {
+      let d; try { d = JSON.parse(m.data); } catch (e) { return; }
+      if (d.type !== 'stt_ctl') return;
+      if (d.lang) lang = d.lang;
+      if (d.on) start(); else stop();
+    };
+    ws.onclose = () => { stop(); setTimeout(connect, 700); };
+  }
+
+  function start() {
+    want = true;
+    if (running) { ev('listening'); return; } // (it ran for the wake word already)
+    if (!SR) { ev('error', { error: 'unsupported' }); return; }
+    const mine = rec = new SR();
+    rec.lang = lang;
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 4; // other readings of a name ("hey …", v1.5)
+    lastStart = Date.now();
+    rec.onstart = () => { running = true; const o = offline; setTimeout(() => { if (running && offline === o) offline = 0; }, 4000); out.textContent = 'phase · dinliyor'; ev('listening'); };
+    rec.onspeechstart = () => ev('speech');
+    rec.onresult = e => {
+      // Chrome splits what it is not sure of into several results ("Discord'u" · "aç"): they are
+      // one sentence so far, sent as one (v1.6)
+      const open = [];
+      let conf = 0, alts0 = [];
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        const text = (r[0] && r[0].transcript || '').trim();
+        if (!text) continue;
+        const alts = [];
+        for (let k = 1; k < r.length; k++) if (r[k].transcript) alts.push(r[k].transcript.trim());
+        if (r.isFinal) ev('final', { text, conf: r[0].confidence || 0, alts });
+        else { if (!open.length) { conf = r[0].confidence || 0; alts0 = alts; } open.push(text); }
+      }
+      if (open.length) ev('partial', { text: open.join(' '), conf, alts: open.length === 1 ? alts0 : [] });
+    };
+    rec.onerror = e => {
+      // no network, or the microphone is away for a moment (a computer waking up): not broken
+      if (e.error === 'network' || e.error === 'audio-capture') offline++;
+      ev('error', { error: e.error || 'error', message: e.message || '' });
+    };
+    rec.onend = () => {
+      if (rec !== mine) return; // given up by the watchdog
+      running = false;
+      out.textContent = 'phase · ses';
+      ev('ended');
+      // the recognizer stops by itself after silence or a network hiccup: keep listening — but
+      // a recognizer that dies right after every start is broken: tell phase (→ whisper)
+      if (want) {
+        // after some hours a fresh page (its memory grows), in a quiet moment
+        if (Date.now() - born > 6 * 3600e3) { location.reload(); return; }
+        if (offline) {
+          setTimeout(() => { if (want && !running) start(); }, Math.min(15000, 1500 * offline));
+          return;
+        }
+        const quick = Date.now() - lastStart < 1500;
+        restarts = quick ? restarts + 1 : 0;
+        const now = Date.now();
+        quickEnds = quickEnds.filter(t => now - t < 15000);
+        if (quick) quickEnds.push(now);
+        if (quickEnds.length >= 5) { want = false; ev('error', { error: 'start_failed' }); return; }
+        setTimeout(() => { if (want) start(); }, restarts ? Math.min(4000, 120 * Math.pow(2, restarts)) : 10);
+      }
+    };
+    try { rec.start(); } catch (err) { running = false; ev('error', { error: 'start', message: String(err) }); }
+  }
+
+  // it says something at least every ten seconds ("no-speech"); a recognizer that has gone silent
+  // for good (seen after hours, and after the computer slept) is replaced
+  setInterval(() => {
+    if (!want || Date.now() - heardAt < 75000) return;
+    heardAt = Date.now();
+    const old = rec;
+    rec = null; running = false;
+    try { if (old) old.abort(); } catch (e) { /* */ }
+    setTimeout(() => { if (want && !running) start(); }, 300);
+  }, 15000);
+
+  function stop() {
+    want = false;
+    try { if (rec) rec.stop(); } catch (e) { /* */ }
+  }
+
+  connect();
+})();
+</script>
+</html>

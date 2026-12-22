@@ -1,0 +1,75 @@
+[package]
+name = "phase-win"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "phase: Windows platform layer (DXGI/GDI capture, UI Automation, SendInput, hooks, agent cursor overlay)"
+
+[dependencies]
+phase-types.workspace = true
+anyhow.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+# platform-independent sprite rendering (cursor, bubble, ripple, highlight, edge glow)
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"] }
+fontdue = "0.9"
+
+[target.'cfg(windows)'.dependencies]
+# COM: UI Automation, D3D11 + DXGI Desktop Duplication (same version wry uses → compiled once)
+windows = { version = "0.62", features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Globalization",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Security_Cryptography",
+    "Storage_Streams",
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+] }
+# plain Win32 (input, hooks, windows, layered windows, clipboard, shell)
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Media",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_Shutdown",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[[example]]
+name = "probe"
+path = "examples/probe.rs"
+
+[[example]]
+name = "preview"
+path = "examples/preview.rs"
+
+[[example]]
+name = "lyric"
+path = "examples/lyric.rs"

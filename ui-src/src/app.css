@@ -1,0 +1,37 @@
+:root {
+  --surface: rgba(238, 231, 224, .965);
+  --card: rgba(241, 235, 229, .975);
+  --field: #F5F0EB;
+  --hair: rgba(74, 54, 40, .09);
+  --hair2: rgba(74, 54, 40, .12);
+  --text: #2B2522;
+  --text2: #6E625A;
+  --placeholder: #8C8079;
+  --accent: #C3653C;
+  --ink: #3A332F;
+  --ok: #62C47F;
+  --ok-ink: #4E9C67;
+  --warn: #D89B3A;
+  --danger: #C8553D;
+  --keycap: #E4DBD3;
+  --keycap-text: #5E524B;
+  --shadow: 0 14px 34px rgba(70, 50, 36, .14), 0 2px 6px rgba(70, 50, 36, .08);
+  --ease: cubic-bezier(.22, .61, .36, 1);
+  --ease-in: cubic-bezier(.55, 0, .75, .2);
+  color-scheme: light;
+}
+html, body {
+  margin: 0; height: 100%; overflow: hidden; background: transparent;
+  font: 15px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-weight: 400; color: var(--text);
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+}
+input, textarea { -webkit-user-select: text; user-select: text; }
+img, a, svg { -webkit-user-drag: none; }
+b, strong { font-weight: 500; }
+::selection { background: rgba(195, 101, 60, .22); }
+::-webkit-scrollbar { width: 8px; }
+::-webkit-scrollbar-thumb { background: rgba(74, 54, 40, .16); border-radius: 4px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-track { background: transparent; }
+body.wall { background: radial-gradient(120% 90% at 30% 10%, #E9E1D9 0%, #DCD1C7 55%, #CFC2B6 100%); }
