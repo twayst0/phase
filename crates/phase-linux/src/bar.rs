@@ -119,7 +119,8 @@ pub fn hide_browser_windows(pid: u32, front_before: isize, wait: Duration) {
     }
     let t0 = std::time::Instant::now();
     let mut done: Vec<Window> = Vec::new();
-    while t0.elapsed() < wait {
+    let mut first: Option<std::time::Instant> = None;
+    while first.map_or(t0.elapsed() < wait, |f| f.elapsed() < Duration::from_secs(7)) {
         for w in of_process(x, pid) {
             if done.contains(&w) {
                 continue;
@@ -136,6 +137,7 @@ pub fn hide_browser_windows(pid: u32, front_before: isize, wait: Duration) {
                 crate::wayland::put_away(pid, false);
             }
             done.push(w);
+            first.get_or_insert_with(std::time::Instant::now);
             log::info!("speech: browser window {w:#x} made invisible");
         }
         if front_before != 0 && !done.is_empty() && done.iter().any(|w| is_front(*w as isize)) {

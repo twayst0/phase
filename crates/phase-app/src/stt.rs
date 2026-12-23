@@ -30,6 +30,13 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// ~1.5 s for the browser to start again).
 const IDLE_CLOSE: Duration = Duration::from_secs(60 * 60);
 
+/// How long the browser's window may take to come up; a cold start on a slow PC took ten seconds,
+/// and a window that comes later than this stays in sight.
+const COMES_UP: Duration = Duration::from_secs(45);
+/// … and how long phase keeps an eye on it once it is there (it may take the focus again).
+#[cfg(windows)]
+const KEEP_AN_EYE: Duration = Duration::from_secs(7);
+
 pub type Emit = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
 #[derive(Default)]
@@ -193,11 +200,11 @@ pub fn hide_window_of(pid: u32) {
     let front = phase_linux::bar::front();
     std::thread::spawn(move || {
         #[cfg(windows)]
-        win::hide_browser_windows(pid, front, Duration::from_secs(8));
+        win::hide_browser_windows(pid, front, COMES_UP);
         #[cfg(target_os = "linux")]
-        phase_linux::bar::hide_browser_windows(pid, front, Duration::from_secs(8));
+        phase_linux::bar::hide_browser_windows(pid, front, COMES_UP);
         #[cfg(target_os = "macos")]
-        phase_mac::shell::hide_browser_windows(pid, Duration::from_secs(8));
+        phase_mac::shell::hide_browser_windows(pid, COMES_UP);
     });
 }
 
@@ -485,7 +492,8 @@ pub(crate) mod win {
     pub fn hide_browser_windows(pid: u32, fg_before: isize, wait: Duration) {
         let t0 = Instant::now();
         let mut done: Vec<isize> = Vec::new();
-        while t0.elapsed() < wait {
+        let mut first: Option<Instant> = None;
+        while first.map_or(t0.elapsed() < wait, |f| f.elapsed() < super::KEEP_AN_EYE) {
             for h in windows_of(pid) {
                 if done.contains(&h) {
                     continue;
@@ -503,9 +511,10 @@ pub(crate) mod win {
                     }
                 }
                 done.push(h);
+                first.get_or_insert_with(Instant::now);
                 log::info!("stt: browser window {h:#x} made invisible");
             }
-            if !done.is_empty() && t0.elapsed() > Duration::from_millis(1500) {
+            if first.is_some_and(|f| f.elapsed() > Duration::from_millis(700)) {
                 // late focus steal after the page loads
                 unsafe {
                     let fg = GetForegroundWindow() as isize;

@@ -44,7 +44,10 @@ fi
 for _ in $(seq 100); do kill -0 $second 2>/dev/null || break; sleep 0.2; done
 ! kill -0 $second 2>/dev/null; say $? "a second start ends at once"
 kill -0 $pid 2>/dev/null; say $? "… and the first one lives on"
-kill -TERM $pid 2>/dev/null
+case "$(uname)" in
+  MINGW* | MSYS*) taskkill //PID "$(cat /proc/$pid/winpid)" ;; # asks its window to close
+  *) kill -TERM $pid 2>/dev/null ;;
+esac
 for _ in $(seq 40); do kill -0 $pid 2>/dev/null || break; sleep 0.2; done
 ! kill -0 $pid 2>/dev/null; say $? "it ends when told to"
 kill -9 $pid 2>/dev/null

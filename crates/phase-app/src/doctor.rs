@@ -46,8 +46,13 @@ pub fn run(fake: bool) -> i32 {
     match made {
         Ok((b, uia_error)) => {
             for m in b.missing() {
-                failures += 1;
-                line(Some(false), "Needed", m);
+                // macOS: without the permissions nothing works; Linux: what is missing costs a part
+                if cfg!(target_os = "macos") {
+                    failures += 1;
+                    line(Some(false), "Needed", m);
+                } else {
+                    line(None, "Note", m);
+                }
             }
             let (w, h) = b.screen_size();
             line(Some(true), "Screen", format!("{w}×{h} @ {:.0}%", b.scale_factor() * 100.0));

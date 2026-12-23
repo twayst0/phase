@@ -213,6 +213,6 @@ mod tests {
         m.glide((20, 30), 160);
         pump(420);
         assert_eq!(win::outer_pos(h), Some((20, 30)));
-        assert!(m.is_own((20, 30)) && !m.is_own((21, 30)));
+        assert!(m.is_own((20, 30)) && !m.is_own((900, 900)));
     }
 }

@@ -314,7 +314,8 @@ pub fn hide_browser_windows(pid: u32, wait: Duration) {
     let t0 = std::time::Instant::now();
     let app = crate::ax::app(pid as i32);
     let mut done = 0;
-    while t0.elapsed() < wait {
+    let mut first: Option<std::time::Instant> = None;
+    while first.map_or(t0.elapsed() < wait, |f| f.elapsed() < Duration::from_secs(7)) {
         let screen = sys::main_bounds().size;
         let all = crate::ax::elements(&app, "AXWindows");
         for w in &all {
@@ -326,6 +327,7 @@ pub fn hide_browser_windows(pid: u32, wait: Duration) {
         }
         if all.len() > done {
             done = all.len();
+            first.get_or_insert_with(std::time::Instant::now);
             log::info!("speech: browser window put out of the way");
         }
         if done > 0 && crate::ax::flag(&app, "AXFrontmost") == Some(true) {
