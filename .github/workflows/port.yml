@@ -78,13 +78,15 @@ jobs:
       - name: Build
         run: cargo build -p phase-mac --example probe && cargo build -p phase-app
       - name: Tests
-        run: cargo test -p phase-mac -p phase-draw -p phase-types -p phase-app -p phase-engine
+        run: cargo test -p phase-mac -p phase-draw -p phase-types -p phase-app -p phase-engine -- --test-threads=2
       - name: What waits for an answer on this machine
+        if: ${{ !cancelled() }}
         run: |
           # the runner image can leave a permission dialog open; it keeps the keyboard
           osascript -e 'tell application "System Events" to get name of every process whose frontmost is true' || true
           pkill -x UniversalAccessAuthWarn || true
       - name: The parts
+        if: ${{ !cancelled() }}
         run: ./target/debug/examples/probe
       - name: The program
         if: ${{ !cancelled() }}

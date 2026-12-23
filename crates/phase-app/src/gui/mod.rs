@@ -509,6 +509,13 @@ impl App {
         if win::outer_pos(self.hwnd).is_some_and(|p| self.mover.is_own(p)) {
             return;
         }
+        match win::outer_pos(self.hwnd).map(|p| win::who_moved(self.hwnd, p)) {
+            // it has just come up and the window manager put it where it likes: it goes back
+            Some(win::Mover::WindowManager) => return,
+            // pulled with the window manager's own means (Alt and the mouse)
+            Some(win::Mover::User) => return self.on_dropped(true),
+            _ => {}
+        }
         let works = win::all_work_areas();
         if works != self.works {
             log::info!("screen layout changed: placing the bar again");
@@ -902,7 +909,8 @@ fn run_gui(
     #[cfg(target_os = "linux")]
     let builder = {
         use tao::platform::unix::WindowBuilderExtUnix;
-        builder.with_skip_taskbar(true).with_rgba_visual(true).with_app_paintable(true)
+        // GTK never changes the size of a window that is not resizable, not even for its program
+        builder.with_skip_taskbar(true).with_rgba_visual(true).with_app_paintable(true).with_resizable(true)
     };
     #[cfg(target_os = "macos")]
     let builder = {

@@ -7,9 +7,33 @@ use parking_lot::Mutex;
 use phase_linux::{bar, x};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tao::platform::unix::WindowExtUnix;
 use tao::window::Window;
+
+/// Who moved the bar, when it was not its shell.
+#[allow(dead_code)]
+pub enum Mover {
+    /// slid aside for a click
+    Engine,
+    WindowManager,
+    User,
+}
+
+/// A window manager places a window when it comes up, and some once more a little later.
+const SETTLES: Duration = Duration::from_millis(1800);
+static SHOWN: Mutex<Option<Instant>> = Mutex::new(None);
+
+pub fn who_moved(h: isize, at: (i32, i32)) -> Mover {
+    if phase_linux::windows::moved_to(h) == Some(at) {
+        return Mover::Engine;
+    }
+    if SHOWN.lock().is_some_and(|t| t.elapsed() < SETTLES) {
+        insist();
+        return Mover::WindowManager;
+    }
+    Mover::User
+}
 
 /// What helps when the window does not open.
 pub const WINDOW_HELP: &str = "GTK 3, WebKitGTK 4.1 ve X11 (ya da XWayland) gerekir · are required:\nlibgtk-3-0 libwebkit2gtk-4.1-0";
@@ -35,7 +59,7 @@ static PLACE: Mutex<Option<(isize, i32, i32)>> = Mutex::new(None);
 
 fn insist() {
     let _ = std::thread::Builder::new().name("phase-place".into()).spawn(|| {
-        for ms in [40, 80, 160, 320] {
+        for ms in [40, 80, 160, 320, 640] {
             std::thread::sleep(Duration::from_millis(ms));
             let Some((h, x, y)) = *PLACE.lock() else { return };
             if outer_pos(h).is_some_and(|p| p != (x, y)) {
@@ -51,6 +75,9 @@ pub fn show_window(w: &Window, activate: bool) {
         // a place the program asks for is respected by most
         let k = w.scale_factor().max(1.0);
         g.move_((x as f64 / k).round() as i32, (y as f64 / k).round() as i32);
+    }
+    if !g.is_visible() {
+        *SHOWN.lock() = Some(Instant::now());
     }
     if w.is_minimized() {
         w.set_minimized(false);

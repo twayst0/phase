@@ -26,6 +26,20 @@ pub fn scale_of(_w: &tao::window::Window) -> f64 {
 
 // ───────────── showing and hiding ─────────────
 
+/// Who moved the bar, when it was not its shell.
+#[allow(dead_code)]
+pub enum Mover {
+    /// slid aside for a click
+    Engine,
+    WindowManager,
+    User,
+}
+
+/// Nobody else moves windows here.
+pub fn who_moved(_h: isize, _at: (i32, i32)) -> Mover {
+    Mover::Engine
+}
+
 /// What helps when the window does not open.
 pub const WINDOW_HELP: &str = "macOS 14 ya da yenisi gerekir · macOS 14 or newer is required";
 

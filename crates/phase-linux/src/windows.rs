@@ -272,10 +272,18 @@ fn place(x: &X, id: Window, r: Rect) {
     let _ = x.tell_wm(id, x.atoms._NET_MOVERESIZE_WINDOW, [flags, ox as u32, oy as u32, w as u32, h as u32]);
 }
 
+/// Where the engine has put which of phase's windows last (X coordinates).
+static MOVED: Mutex<Option<(isize, i32, i32)>> = Mutex::new(None);
+
+pub fn moved_to(id: isize) -> Option<(i32, i32)> {
+    MOVED.lock().filter(|m| m.0 == id).map(|m| (m.1, m.2))
+}
+
 /// Move one of phase's own windows (keeps its size).
 pub fn move_to(id: isize, px: i32, py: i32) -> bool {
     let Some(x) = x::get() else { return false };
     let (ox, oy) = x::to_x(px, py);
+    *MOVED.lock() = Some((id, ox, oy));
     let ok = x.conn.configure_window(id as Window, &ConfigureWindowAux::new().x(ox).y(oy)).is_ok();
     ok && x.conn.flush().is_ok()
 }

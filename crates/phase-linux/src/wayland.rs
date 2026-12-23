@@ -57,23 +57,32 @@ fn scaled(r: Rect, k: f64) -> Rect {
 }
 
 /// phase's own browser windows for listening and speaking (the titles of their pages).
-pub(crate) fn is_helper(title: &str) -> bool {
+fn is_helper(title: &str) -> bool {
     ["phase-stt", "phase-tts"].iter().any(|t| title.starts_with(t))
 }
 
-/// Sway and Hyprland decide themselves what is seen of an X11 window; they are asked to put the
-/// helper out of sight: transparent, in the last corner.
-pub(crate) fn put_away(title: &str) {
+/// Processes whose windows are phase's own helpers.
+static HELPERS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+/// Sway and Hyprland decide themselves what is seen of a window; they are asked to put those of
+/// this process out of sight: transparent, without a frame, in the last corner. `coming`: also the
+/// ones that are not there yet.
+pub(crate) fn put_away(pid: u32, coming: bool) {
+    {
+        let mut h = HELPERS.lock();
+        if !h.contains(&pid) {
+            h.push(pid);
+        }
+    }
     let (w, h) = (x::screen_size().0 as i32 - 1, x::screen_size().1 as i32 - 1);
     match desktop() {
         Desktop::Sway => {
-            let safe: String = title.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
-            tell("swaymsg", &[&format!("[title=\"^{safe}\"] floating enable, border none, opacity 0, sticky enable, move absolute position {w} {h}")]);
+            let what = format!("[pid={pid}] floating enable, border none, opacity 0, move absolute position {w} {h}");
+            tell("swaymsg", &[&if coming { format!("for_window {what}") } else { what }]);
         }
-        Desktop::Hyprland => {
-            for d in [format!("setfloating title:^{title}"), format!("pin title:^{title}"), format!("movewindowpixel exact {w} {h},title:^{title}")] {
-                let (a, b) = d.split_once(' ').unwrap_or((&d, ""));
-                tell("hyprctl", &["dispatch", a, b]);
+        Desktop::Hyprland if !coming => {
+            for (d, a) in [("setfloating", format!("pid:{pid}")), ("movewindowpixel", format!("exact {w} {h},pid:{pid}")), ("setprop", format!("pid:{pid} alpha 0"))] {
+                tell("hyprctl", &["dispatch", d, &a]);
             }
         }
         _ => {}
@@ -307,7 +316,8 @@ pub fn list(a: &A11y, limit: usize) -> Vec<WindowInfo> {
         Desktop::Kde => kde_windows(&kwin::list(), number_of).into_iter().map(|(_, mut w)| { w.rect = scaled(w.rect, k); w }).collect(),
         _ => of_frames(a.frames(), k),
     };
-    v.retain(|w| !is_phase(w.pid) && !w.title.is_empty() && !is_helper(&w.title));
+    let helpers = HELPERS.lock().clone();
+    v.retain(|w| !is_phase(w.pid) && !w.title.is_empty() && !is_helper(&w.title) && !helpers.contains(&w.pid));
     *CACHE.lock() = Some((Instant::now(), v.clone()));
     v.truncate(limit);
     v

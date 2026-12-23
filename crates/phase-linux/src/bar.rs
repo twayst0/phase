@@ -114,6 +114,9 @@ fn of_process(x: &X, pid: u32) -> Vec<Window> {
 /// user was in gets the keyboard back.
 pub fn hide_browser_windows(pid: u32, front_before: isize, wait: Duration) {
     let Some(x) = x::get() else { return };
+    if x::wayland() {
+        crate::wayland::put_away(pid, true);
+    }
     let t0 = std::time::Instant::now();
     let mut done: Vec<Window> = Vec::new();
     while t0.elapsed() < wait {
@@ -130,15 +133,7 @@ pub fn hide_browser_windows(pid: u32, front_before: isize, wait: Duration) {
             let _ = x.tell_wm(w, x.atoms._NET_WM_STATE, [1, x.atoms._NET_WM_STATE_BELOW, 0, 2, 0]);
             crate::windows::excluded().lock().insert(w as isize);
             if x::wayland() {
-                // (the page gives the window its name a moment after it is there)
-                for _ in 0..20 {
-                    let name = x.text(w, x.atoms._NET_WM_NAME);
-                    if crate::wayland::is_helper(&name) {
-                        crate::wayland::put_away(&name);
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(100));
-                }
+                crate::wayland::put_away(pid, false);
             }
             done.push(w);
             log::info!("speech: browser window {w:#x} made invisible");

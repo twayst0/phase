@@ -18,6 +18,14 @@ grep -q "page ready" "$log"; say $? "the page in the bar's window is ready"
 sleep 3
 shot=${SHOT:-/tmp/phase-bar.png}
 "$(dirname "$0")/shot.sh" "$shot" && echo "  picture: $shot"
+if command -v xwininfo >/dev/null; then
+  # all of the bar has to be on the screen, and its window as large as the page wants it
+  geo=$(xwininfo -name phase | awk '/Absolute upper-left Y/{y=$NF} /Width:/{w=$NF} /Height:/{h=$NF} END{print w, h, y}')
+  read -r w h y <<< "$geo"
+  [ "${w:-0}" = 880 ] && [ "$y" -ge 0 ] && [ $((y + h)) -le 800 ] && [ $((y + h)) -ge 700 ]
+  say $? "the bar is where it belongs (width, height, top: $geo)"
+  xwininfo -root -tree | grep -E '"phase|chrome' | grep -v overlay | head
+fi
 "$bin/phase" selftest --real; say $? "an MCP client reaches the running phase"
 "$bin/phase" & second=$!
 for _ in $(seq 100); do kill -0 $second 2>/dev/null || break; sleep 0.2; done

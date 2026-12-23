@@ -54,16 +54,16 @@ mod tests {
         let t0 = std::time::Instant::now();
         let (x, y) = tokio::join!(
             a.run(|| {
-                std::thread::sleep(std::time::Duration::from_millis(60));
+                std::thread::sleep(std::time::Duration::from_millis(250));
                 1
             }),
             b.run(|| {
-                std::thread::sleep(std::time::Duration::from_millis(60));
+                std::thread::sleep(std::time::Duration::from_millis(250));
                 2
             })
         );
         assert_eq!((x.unwrap(), y.unwrap()), (1, 2));
-        assert!(t0.elapsed().as_millis() < 110);
+        assert!(t0.elapsed().as_millis() < 480, "one after the other: {:?}", t0.elapsed());
         let r = a.run(|| -> i32 { panic!("boom") }).await;
         assert!(r.is_err());
         assert_eq!(a.run(|| 3).await.unwrap(), 3);
