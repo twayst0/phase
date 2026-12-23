@@ -56,7 +56,7 @@ mod api {
     pub use crate::overlay::start as start_overlay;
     pub use crate::sys::{on_main, qa_mode, run_main_loop};
     pub use crate::tap::TapWatch;
-    pub use crate::windows::explain;
+    pub use crate::windows::{answers, explain};
 
     /// Nothing may touch NSApplication here: the window's event loop brings its own subclass and has
     /// to be the first to ask for it.

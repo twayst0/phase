@@ -24,6 +24,17 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const WAIT: Duration = Duration::from_secs(4);
+/// The first one of a process starts the system's capture service, which takes its time on a busy Mac.
+const FIRST: Duration = Duration::from_secs(12);
+static BEFORE: AtomicBool = AtomicBool::new(false);
+
+fn patience() -> Duration {
+    if BEFORE.load(Ordering::Relaxed) {
+        WAIT
+    } else {
+        FIRST
+    }
+}
 /// 'BGRA'
 const BGRA: u32 = 0x4247_5241;
 
@@ -65,10 +76,11 @@ fn content() -> Result<Retained<SCShareableContent>> {
         let _ = tx.send(unsafe { Retained::retain(c) }.map(Carry::new).ok_or_else(|| why(e)));
     });
     unsafe { SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(false, false, &done) };
-    match rx.recv_timeout(WAIT) {
+    let wait = patience();
+    match rx.recv_timeout(wait) {
         Ok(Ok(c)) => Ok(c.take()),
         Ok(Err(e)) => bail!("macOS does not show what is on the screen: {e}"),
-        Err(_) => bail!("ScreenCaptureKit did not answer in {WAIT:?}"),
+        Err(_) => bail!("ScreenCaptureKit did not answer in {wait:?}"),
     }
 }
 
@@ -116,10 +128,14 @@ impl Capturer {
             let _ = tx.send(img.map(Carry::new).ok_or_else(|| why(e)));
         });
         unsafe { SCScreenshotManager::captureImageWithFilter_configuration_completionHandler(&filter, &conf, Some(&done)) };
-        match rx.recv_timeout(WAIT) {
-            Ok(Ok(i)) => Ok(i.take()),
+        let wait = patience();
+        match rx.recv_timeout(wait) {
+            Ok(Ok(i)) => {
+                BEFORE.store(true, Ordering::Relaxed);
+                Ok(i.take())
+            }
             Ok(Err(e)) => bail!("the screen could not be captured: {e}"),
-            Err(_) => bail!("the screen could not be captured in {WAIT:?}"),
+            Err(_) => bail!("the screen could not be captured in {wait:?}"),
         }
     }
 

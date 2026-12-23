@@ -163,6 +163,11 @@ pub fn own_in_front() -> bool {
     front_pid() == Some(std::process::id() as i32)
 }
 
+/// Does the app answer the Accessibility API?
+pub fn answers(pid: i32) -> bool {
+    pid > 0 && ax::text(&ax::app(pid), "AXRole").is_some()
+}
+
 /// For the probe: what the system says about an app and its surroundings, in plain lines.
 pub fn explain(pid: i32) -> Vec<String> {
     let app = ax::app(pid);

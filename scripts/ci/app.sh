@@ -20,11 +20,23 @@ shot=${SHOT:-/tmp/phase-bar.png}
 "$(dirname "$0")/shot.sh" "$shot" && echo "  picture: $shot"
 if command -v xwininfo >/dev/null; then
   # all of the bar has to be on the screen, and its window as large as the page wants it
-  geo=$(xwininfo -name phase | awk '/Absolute upper-left Y/{y=$NF} /Width:/{w=$NF} /Height:/{h=$NF} END{print w, h, y}')
-  read -r w h y <<< "$geo"
-  [ "${w:-0}" = 880 ] && [ "$y" -ge 0 ] && [ $((y + h)) -le 800 ] && [ $((y + h)) -ge 700 ]
-  say $? "the bar is where it belongs (width, height, top: $geo)"
-  xwininfo -root -tree | grep -E '"phase|chrome' | grep -v overlay | head
+  id=$(xwininfo -root -tree | awk '/"phase": / && !/10x10/ {print $1; exit}')
+  geo=$(xwininfo -id "${id:-0}" 2>/dev/null | awk '/Absolute upper-left Y/{y=$NF} /Width:/{w=$NF} /Height:/{h=$NF} /Map State/{m=$NF} END{print w, h, y, m}')
+  read -r w h y m <<< "$geo"
+  [ "${w:-0}" = 880 ] && [ "$y" -ge 0 ] && [ $((y + h)) -le 800 ] && [ $((y + h)) -ge 700 ] && [ "$m" = IsViewable ]
+  say $? "the bar is where it belongs (width, height, top, state: $geo)"
+  # … and it has to be painted: its input field is nearly white
+  painted() { "$(dirname "$0")/shot.sh" "$shot"; c=$(convert "$shot" -format '%[fx:int(255*p{450,702}.r)] %[fx:int(255*p{450,702}.b)]' info:); read -r r b <<< "$c"; [ "${r:-0}" -gt 232 ] && [ "${b:-0}" -gt 215 ]; }
+  ok=1; for _ in $(seq 12); do painted && { ok=0; break; }; sleep 1; done
+  say $ok "the bar is painted (its field is $c)"
+  if [ $ok != 0 ]; then
+    xwininfo -root -tree | head -50; xprop -id "$id" | grep -vE 'ICON|^\s' | head -40
+    xwd -silent -id "$id" 2>/dev/null | convert xwd:- /tmp/window-only.png && identify -format '%w x %h, %k colours\n' /tmp/window-only.png
+    for v in WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 GDK_SYNCHRONIZE=1; do
+      kill -TERM $pid; sleep 2; env "$v" "$bin/phase" >/dev/null 2>&1 & pid=$!; sleep 9
+      painted && echo "  with $v: painted ($c)" || echo "  with $v: not painted ($c)"
+    done
+  fi
 fi
 "$bin/phase" selftest --real; say $? "an MCP client reaches the running phase"
 "$bin/phase" & second=$!

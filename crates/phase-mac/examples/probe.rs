@@ -163,6 +163,11 @@ mod probe {
         let r = b.launch(&id);
         bad += say(r.is_ok(), "launch", r.err().map(|e| format!("{e:#}")).unwrap_or_else(|| id.clone()));
         until(15, || b.front().filter(|w| w.process == "TextEdit"));
+        // it has to answer before it can take anything (the first start on a fresh Mac takes long)
+        let t0 = Instant::now();
+        let pid = b.front().map(|w| w.pid as i32).unwrap_or(0);
+        let alive = until(45, || phase_mac::answers(pid).then_some(())).is_some();
+        note("TextEdit answers", format!("{alive}, after {} ms", t0.elapsed().as_millis()));
         nap(900);
         // whatever it greets with (a file dialog, nothing): a new document
         let _ = b.key_combo("cmd+n");
@@ -175,7 +180,7 @@ mod probe {
         let typed = b.type_text("Hello phase\nşığ 42 😀", TypeMode::Keys);
         let doc = until(5, || Some(document(&b)).filter(|d| d.contains("42")));
         let d = doc.clone().unwrap_or_else(|| document(&b));
-        let ok = typed.is_ok() && d.to_lowercase().contains("hello phase") && d.contains("şığ 42");
+        let ok = typed.is_ok() && d.to_lowercase().contains("hello phase") && d.to_lowercase().contains("şığ 42"); // (TextEdit begins a line with a capital)
         bad += say(ok, "typing", format!("{d:?} {typed:?}"));
         if !ok {
             for l in phase_mac::explain(w.pid as i32) {
@@ -266,6 +271,8 @@ mod probe {
     pub fn overlay_part(qa: bool) -> u32 {
         let b = backend();
         let what = if qa { "cursor in the picture" } else { "cursor not in it" };
+        let t0 = Instant::now();
+        note("first picture", format!("{:?} after {} ms", b.capture().map(|f| f.width).map_err(|e| format!("{e:#}")), t0.elapsed().as_millis()));
         let o = match phase_mac::start_overlay() {
             Ok(o) => o,
             Err(e) => return say(false, "agent cursor", format!("{e:#}")),

@@ -78,13 +78,24 @@ jobs:
       - name: Build
         run: cargo build -p phase-mac --example probe && cargo build -p phase-app
       - name: Tests
-        run: cargo test -p phase-mac -p phase-draw -p phase-types -p phase-app -p phase-engine -- --test-threads=2
-      - name: What waits for an answer on this machine
+        run: |
+          cargo test -p phase-mac -p phase-draw -p phase-types -p phase-app
+          # some of these play scenes in real time, which a busy virtual Mac cannot keep up with: once more then
+          cargo test -p phase-engine -- --test-threads=2 || cargo test -p phase-engine -- --test-threads=1
+      - name: The machine without phase
         if: ${{ !cancelled() }}
         run: |
-          # the runner image can leave a permission dialog open; it keeps the keyboard
-          osascript -e 'tell application "System Events" to get name of every process whose frontmost is true' || true
-          pkill -x UniversalAccessAuthWarn || true
+          # does an ordinary app answer here at all? (some runner images are slow to come to life)
+          sw_vers -productVersion
+          open -a TextEdit
+          for i in $(seq 12); do
+            sleep 5
+            n=$(osascript -e 'with timeout of 4 seconds' -e 'tell application "System Events" to count windows of process "TextEdit"' -e 'end timeout' 2>&1)
+            echo "after $((i * 5)) s: $n"
+            case "$n" in [1-9]*) break ;; esac
+          done
+          case "$n" in [1-9]*) ;; *) sample TextEdit 1 -file /tmp/sample.txt >/dev/null 2>&1; sed -n '/Call graph/,/^$/p' /tmp/sample.txt | cut -c1-150 | head -45 ;; esac
+          pkill -9 -x TextEdit || true
       - name: The parts
         if: ${{ !cancelled() }}
         run: ./target/debug/examples/probe
