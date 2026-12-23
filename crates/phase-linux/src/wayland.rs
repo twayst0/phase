@@ -51,6 +51,59 @@ fn tell(program: &str, args: &[&str]) -> bool {
     Command::new(program).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
+/// A command for Sway over its socket: fast enough to follow the mouse with a window.
+fn sway(command: &str) -> bool {
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixStream;
+    static LINE: Mutex<Option<UnixStream>> = Mutex::new(None);
+    let mut g = LINE.lock();
+    for _ in 0..2 {
+        if g.is_none() {
+            let s = std::env::var_os("SWAYSOCK").and_then(|p| UnixStream::connect(p).ok());
+            let Some(s) = s else { return false };
+            let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
+            *g = Some(s);
+        }
+        let Some(s) = g.as_mut() else { return false };
+        let mut talk = || -> std::io::Result<Vec<u8>> {
+            s.write_all(&message(command))?;
+            let mut head = [0u8; 14];
+            s.read_exact(&mut head)?;
+            let n = u32::from_ne_bytes([head[6], head[7], head[8], head[9]]) as usize;
+            let mut body = vec![0u8; n.min(1 << 20)];
+            s.read_exact(&mut body)?;
+            Ok(body)
+        };
+        match talk() {
+            Ok(b) => {
+                let ok = serde_json::from_slice::<Value>(&b).ok().and_then(|v| Some(v.as_array()?.iter().all(|r| r["success"] == Value::Bool(true)))).unwrap_or(false);
+                if !ok {
+                    log::debug!("sway: {command}: {}", String::from_utf8_lossy(&b));
+                }
+                return ok;
+            }
+            // Sway was started anew
+            Err(_) => *g = None,
+        }
+    }
+    false
+}
+
+/// i3's protocol: a magic word, the length, the kind (0 = run a command), the text.
+fn message(command: &str) -> Vec<u8> {
+    let mut m = b"i3-ipc".to_vec();
+    m.extend((command.len() as u32).to_ne_bytes());
+    m.extend(0u32.to_ne_bytes());
+    m.extend(command.as_bytes());
+    m
+}
+
+/// Sway puts an X11 window into the middle whatever the program asks for; it has to be told. False:
+/// not Sway, the X server does it.
+pub(crate) fn place_bar(px: i32, py: i32) -> bool {
+    desktop() == Desktop::Sway && sway(&format!("[pid={}] move absolute position {px} {py}", std::process::id()))
+}
+
 fn scaled(r: Rect, k: f64) -> Rect {
     let f = |v: i32| (v as f64 * k).round() as i32;
     Rect::new(f(r.x), f(r.y), f(r.w), f(r.h))
@@ -77,8 +130,10 @@ pub(crate) fn put_away(pid: u32, coming: bool) {
     let (w, h) = (x::screen_size().0 as i32 - 1, x::screen_size().1 as i32 - 1);
     match desktop() {
         Desktop::Sway => {
-            let what = format!("[pid={pid}] floating enable, border none, opacity 0, move absolute position {w} {h}");
-            tell("swaymsg", &[&if coming { format!("for_window {what}") } else { what }]);
+            // one command for each: after a comma Sway would mean the window in front, not this one
+            let who = format!("{}[pid={pid}]", if coming { "for_window " } else { "" });
+            let all = ["floating enable".to_string(), "border none".into(), "opacity 0".into(), format!("move absolute position {w} {h}")];
+            sway(&all.iter().map(|c| format!("{who} {c}")).collect::<Vec<_>>().join("; "));
         }
         Desktop::Hyprland if !coming => {
             for (d, a) in [("setfloating", format!("pid:{pid}")), ("movewindowpixel", format!("exact {w} {h},pid:{pid}")), ("setprop", format!("pid:{pid} alpha 0"))] {
@@ -478,6 +533,12 @@ pub fn window_op(a: &A11y, sel: &WinSel, op: WinOp) -> Result<Option<WindowInfo>
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn what_sway_is_sent() {
+        let m = message("[pid=7] opacity 0");
+        assert_eq!((&m[..6], &m[6..10], &m[10..14], &m[14..]), (&b"i3-ipc"[..], &17u32.to_ne_bytes()[..], &[0u8; 4][..], &b"[pid=7] opacity 0"[..]));
+    }
 
     #[test]
     fn window_lists_of_the_desktops() {

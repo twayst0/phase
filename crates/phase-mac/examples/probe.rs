@@ -3,6 +3,7 @@
 //! ```text
 //! cargo run -p phase-mac --example probe          everything (it opens TextEdit and types into it)
 //! cargo run -p phase-mac --example probe -- look  only what does not touch anything
+//! PHASE_QA=1 cargo run -p phase-mac --example probe -- overlay   is the agent cursor on the screen?
 //! ```
 //! Needs the Accessibility and the Screen Recording permission (for the terminal it runs in). Ends
 //! with 1 when something failed. CI runs it on GitHub's Macs.
@@ -20,9 +21,9 @@ fn main() {
     phase_mac::init_process();
     std::thread::spawn(move || {
         let failed = match arg.as_str() {
-            "overlay" => probe::overlay_part(true),
+            "overlay" => probe::overlay_part(std::env::var_os("PHASE_QA").is_some()),
             "look" => probe::looking(),
-            _ => probe::looking() + probe::doing() + probe::overlay_part(false) + probe::again_with_qa(),
+            _ => probe::looking() + probe::doing() + probe::overlay_part(false),
         };
         println!("{}", if failed == 0 { "all well".to_string() } else { format!("{failed} failed") });
         std::process::exit((failed > 0) as i32);
@@ -301,14 +302,5 @@ mod probe {
         o.shutdown();
         let ok = if qa { there > still + 5 } else { there <= still + 2 };
         say(ok, what, format!("{there} ‰ of the picture changed (by itself: {still} ‰)"))
-    }
-
-    /// PHASE_QA is looked at once per process: another one has to try it.
-    pub fn again_with_qa() -> u32 {
-        let me = std::env::current_exe().expect("path of this program");
-        match std::process::Command::new(me).arg("overlay").env("PHASE_QA", "1").status() {
-            Ok(s) => !s.success() as u32,
-            Err(e) => say(false, "second process", e),
-        }
     }
 }

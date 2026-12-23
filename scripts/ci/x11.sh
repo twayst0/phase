@@ -15,7 +15,7 @@ dbus-run-session -- bash -c '
   sleep 3
   "$@"
   code=$?
-  import -window root "${SHOT:-/tmp/x11.png}" 2>/dev/null
+  import -window root /tmp/x11-afterwards.png 2>/dev/null
   exit $code
 ' _ "$@"
 code=$?

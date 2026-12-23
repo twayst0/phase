@@ -39,6 +39,7 @@ if command -v xwininfo >/dev/null; then
   fi
 fi
 "$bin/phase" selftest --real; say $? "an MCP client reaches the running phase"
+"$bin/phase" doctor | grep -E 'Capture|Screen'; [ "${PIPESTATUS[0]}" = 0 ]; say $? "a second program can look at the screen, too"
 "$bin/phase" & second=$!
 for _ in $(seq 100); do kill -0 $second 2>/dev/null || break; sleep 0.2; done
 ! kill -0 $second 2>/dev/null; say $? "a second start ends at once"

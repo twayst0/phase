@@ -68,7 +68,7 @@ pub fn rect(id: isize) -> Option<Rect> {
 }
 
 pub fn move_to(id: isize, px: i32, py: i32) -> bool {
-    configure(id, ConfigureWindowAux::new().x(px).y(py))
+    crate::wayland::place_bar(px, py) || configure(id, ConfigureWindowAux::new().x(px).y(py))
 }
 
 pub fn set_rect(id: isize, r: Rect) -> bool {

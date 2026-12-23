@@ -284,6 +284,9 @@ pub fn move_to(id: isize, px: i32, py: i32) -> bool {
     let Some(x) = x::get() else { return false };
     let (ox, oy) = x::to_x(px, py);
     *MOVED.lock() = Some((id, ox, oy));
+    if crate::wayland::place_bar(ox, oy) {
+        return true;
+    }
     let ok = x.conn.configure_window(id as Window, &ConfigureWindowAux::new().x(ox).y(oy)).is_ok();
     ok && x.conn.flush().is_ok()
 }

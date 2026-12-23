@@ -99,6 +99,9 @@ jobs:
       - name: The parts
         if: ${{ !cancelled() }}
         run: ./target/debug/examples/probe
+      - name: The agent cursor is on the screen
+        if: ${{ !cancelled() }}
+        run: PHASE_QA=1 ./target/debug/examples/probe overlay
       - name: The program
         if: ${{ !cancelled() }}
         run: SHOT=/tmp/bar-mac.png bash scripts/ci/app.sh target/debug
