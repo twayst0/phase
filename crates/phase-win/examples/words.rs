@@ -12,7 +12,7 @@ fn main() -> anyhow::Result<()> {
     use std::time::Duration;
     let b = phase_win::WinBackend::new()?;
     let (w, h) = b.screen_size();
-    let o = phase_win::LayeredOverlay::start()?;
+    let o = phase_win::start_overlay()?;
     let dir = std::env::args().nth(1);
     let shot = |n: usize| {
         let Some(d) = &dir else { return };

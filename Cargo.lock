@@ -1898,6 +1898,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "phase-draw"
+version = "1.1.0"
+dependencies = [
+ "anyhow",
+ "fontdue",
+ "log",
+ "parking_lot",
+ "phase-types",
+ "tiny-skia",
+]
+
+[[package]]
 name = "phase-engine"
 version = "1.1.0"
 dependencies = [
@@ -1929,9 +1941,9 @@ name = "phase-win"
 version = "1.1.0"
 dependencies = [
  "anyhow",
- "fontdue",
  "log",
  "parking_lot",
+ "phase-draw",
  "phase-types",
  "tiny-skia",
  "windows",

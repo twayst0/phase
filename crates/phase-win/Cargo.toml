@@ -7,12 +7,11 @@ description = "phase: Windows platform layer (DXGI/GDI capture, UI Automation, S
 
 [dependencies]
 phase-types.workspace = true
+phase-draw.workspace = true
 anyhow.workspace = true
 log.workspace = true
 parking_lot.workspace = true
-# platform-independent sprite rendering (cursor, bubble, ripple, highlight, edge glow)
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"] }
-fontdue = "0.9"
 
 [target.'cfg(windows)'.dependencies]
 # COM: UI Automation, D3D11 + DXGI Desktop Duplication (same version wry uses → compiled once)

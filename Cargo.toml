@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/phase-types", "crates/phase-win", "crates/phase-engine", "crates/phase-app"]
+members = ["crates/phase-types", "crates/phase-draw", "crates/phase-win", "crates/phase-engine", "crates/phase-app"]
 
 [workspace.package]
 version = "1.1.0"
@@ -9,6 +9,7 @@ license = "MIT"
 
 [workspace.dependencies]
 phase-types = { path = "crates/phase-types" }
+phase-draw = { path = "crates/phase-draw" }
 phase-win = { path = "crates/phase-win" }
 phase-engine = { path = "crates/phase-engine" }
 anyhow = "1"

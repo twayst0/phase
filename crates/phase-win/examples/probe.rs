@@ -22,7 +22,7 @@ fn main() {
 #[cfg(windows)]
 mod real {
     use phase_types::{Backend, CursorKind, HumanSignal, InputWatch, MouseButton, Overlay, Rect, TypeMode};
-    use phase_win::{HookWatch, LayeredOverlay, WinBackend};
+    use phase_win::{stage::Stage, start_overlay, HookWatch, WinBackend};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
@@ -90,7 +90,7 @@ mod real {
 
         // overlay creation
         let t = Instant::now();
-        let ov = match LayeredOverlay::start() {
+        let ov = match start_overlay() {
             Ok(o) => {
                 println!("overlay: {} windows in {:.1} ms", o.hwnds().len(), ms(t));
                 b.set_excluded_hwnds(&o.hwnds());
@@ -149,7 +149,7 @@ mod real {
         Ok(())
     }
 
-    fn input_demo(b: &WinBackend, ov: Option<&LayeredOverlay>) -> anyhow::Result<()> {
+    fn input_demo(b: &WinBackend, ov: Option<&Stage>) -> anyhow::Result<()> {
         let t = Instant::now();
         b.shell_open("notepad.exe")?;
         let mut found = None;
@@ -192,7 +192,7 @@ mod real {
         Ok(())
     }
 
-    fn overlay_demo(o: &LayeredOverlay, w: i32, h: i32) {
+    fn overlay_demo(o: &Stage, w: i32, h: i32) {
         o.set_working(true);
         let pts = [(w / 4, h / 3, "Click · Kaydet", CursorKind::Click), (w - 60, h / 2, "Scroll ↓", CursorKind::Scroll), (w / 2, h - 40, "Type · “Alışveriş listesi”", CursorKind::Type)];
         for (x, y, label, kind) in pts {

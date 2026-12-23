@@ -33,7 +33,7 @@ pub fn make(fake: bool, with_overlay: bool, with_hooks: bool) -> Result<Platform
 fn real(with_overlay: bool, with_hooks: bool) -> Result<Platform> {
     let backend: Arc<dyn Backend> = phase_win::WinBackend::new()?;
     let overlay: Arc<dyn Overlay> = if with_overlay {
-        match phase_win::LayeredOverlay::start() {
+        match phase_win::start_overlay() {
             Ok(o) => o,
             Err(e) => {
                 log::warn!("agent cursor unavailable: {e:#}");

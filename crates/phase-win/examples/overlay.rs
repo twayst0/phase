@@ -9,7 +9,7 @@ fn main() {
     use std::time::{Duration, Instant};
     let dir = std::env::args().nth(1).unwrap_or(".".into());
     let b = phase_win::WinBackend::new().expect("backend");
-    let o = phase_win::LayeredOverlay::start().expect("overlay");
+    let o = phase_win::start_overlay().expect("overlay");
     let shot = |name: &str| {
         let f = b.capture().expect("capture");
         let mut p = tiny_skia::Pixmap::new(f.width, f.height).unwrap();
