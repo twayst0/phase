@@ -41,7 +41,7 @@ Windows 10 ya da 11, 64 bit. Kurulum programı yok, Python yok, yönetici izni g
 
 Bunlar hemen çalışır. Daha fazlası için phase'in bir ajana ihtiyacı var: **Ayarlar → Ajan**'dan aboneliğin olanı seç. Kurulu değilse kurmayı ve giriş yapmayı oradan başlatabilirsin.
 
-`Ctrl+Shift+Space` çubuğu gösterir ve gizler. **`Esc` her şeyi durdurur.** phase, Windows açılınca kendisi de açılır; istemezsen **Ayarlar → Genel**'den kapat.
+`Ctrl+Shift+Space` çubuğu gösterir ve gizler. **`Esc` her şeyi durdurur.** Bilgisayar açılınca phase de açılsın istersen **Ayarlar → Genel**'den aç.
 
 Güncellemeyi ve kaldırmayı da yapan betik ve öbür yollar: [docs/INSTALL.md](docs/INSTALL.md) (İngilizce).
 

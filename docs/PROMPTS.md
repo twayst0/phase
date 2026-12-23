@@ -63,7 +63,7 @@ Step 7. Test, only looking.
 - The client has to be restarted or its MCP servers refreshed. Tell me how, and give me one sentence to paste afterwards.
 - Then call phase's tool `status`, after that `observe` with {"mode": "text"}, and tell me which window is in front. Do not click or type anything.
 
-Step 8. Report in at most ten lines: version, folder, which config file was changed and where its copy is, what the test said, how to remove it all. Also tell me these four things: Ctrl+Shift+Space shows and hides the bar; Esc stops everything; phase opens when I sign in to Windows and I can switch that off under Settings → General; and what phase shows you goes to the provider of the model you run on.
+Step 8. Report in at most ten lines: version, folder, which config file was changed and where its copy is, what the test said, how to remove it all. Also tell me these four things: Ctrl+Shift+Space shows and hides the bar; Esc stops everything; phase does not open by itself when I sign in to Windows, and I can switch that on under Settings → General; and what phase shows you goes to the provider of the model you run on.
 ```
 
 ## b) Connect one client

@@ -37,4 +37,4 @@ target/release/phase-cli selftest                           # MCP over stdio, si
 
 ## Words
 
-The product is `phase`, in small letters. Its version for people is "phase 1", the tag `phase-1`.
+The product is `phase`, in small letters. Its version for people is "phase 1.1", the tag `phase-1.1`.

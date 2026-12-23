@@ -115,7 +115,7 @@ impl Default for Prefs {
             wake_heard: Vec::new(),
             shot_copy: true,
             speak: "natural".into(),
-            startup: true,
+            startup: false,
             clock: false,
         }
     }
@@ -263,7 +263,7 @@ impl Prefs {
                     self.wake_heard = v.as_array().map(|a| a.iter().filter_map(|x| x.as_str()).map(wake_word).filter(|n| !n.is_empty()).take(12).collect()).unwrap_or_default()
                 }
                 "voice.speak" => self.speak = v.as_str().unwrap_or("natural").to_string(),
-                "app.startup" => self.startup = v.as_bool().unwrap_or(true),
+                "app.startup" => self.startup = v.as_bool().unwrap_or(false),
                 "ui.clock" => self.clock = v.as_bool().unwrap_or(false),
                 "shot.copy" => self.shot_copy = v.as_bool().unwrap_or(true),
                 "agent.models" => {
@@ -334,6 +334,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("phase-prefs-{}", crate::util::short_id()));
         let mut p = Prefs::load(&dir);
         assert_eq!(p, Prefs::default());
+        // phase 1.1: it opens with Windows only for somebody who asked for it, also before
+        assert!(!p.startup);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(Prefs::path(&dir), r#"{"app": {"startup": true}}"#).unwrap();
+        assert!(Prefs::load(&dir).startup);
+        std::fs::remove_file(Prefs::path(&dir)).unwrap();
         let ch = validate(&json!({"ui.motion": "max", "ui.lang": "tr", "safety.level": "nope", "x.y": 1, "ui.cursor": 0}));
         assert_eq!(ch.len(), 3);
         p.apply(&ch);

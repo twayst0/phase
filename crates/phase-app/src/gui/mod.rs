@@ -654,7 +654,7 @@ impl App {
 
 /// `app.startup` → the Run key: now, and whenever the switch in the settings moves (v1.8).
 fn keep_startup(engine: &Arc<Engine>, rt: &Arc<tokio::runtime::Runtime>) {
-    let of = |e: &Engine| e.setting("app.startup").as_bool().unwrap_or(true);
+    let of = |e: &Engine| e.setting("app.startup").as_bool().unwrap_or(false);
     let mut rx = engine.subscribe();
     let e = engine.clone();
     rt.spawn(async move {

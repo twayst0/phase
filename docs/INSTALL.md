@@ -67,7 +67,7 @@ gh attestation verify phase-windows-x64.zip --repo twayst0/phase
 2. Try a few sentences that need no agent: *open notepad*, *scroll down*, *what time is it*.
 3. Tap the microphone and talk, or hold `Alt+Shift+Space`, talk, and let go. Windows may ask whether desktop apps may use the microphone.
 4. Open **Settings → Agent** and choose the agent you have a plan for. **Install** and **Sign in** open a terminal window; finish there. **Test the connection** tells you which part is missing if something is.
-5. Look through **Settings → General** once. phase opens when you sign in to Windows unless you switch that off.
+5. Look through **Settings → General** once. phase opens when you sign in to Windows only if you switch that on.
 
 Keys:
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## phase 1.1
+
+- **phase no longer opens with Windows by itself.** Switch it on in Settings → General if you want it. If phase 1 has already saved your settings, the switch stays where it was.
+
 ## phase 1
 
 The first public version.

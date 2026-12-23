@@ -41,7 +41,7 @@ Windows 10 or 11, 64-bit. No installer, no Python, no administrator rights.
 
 These work at once. For everything beyond, phase needs an agent: open **Settings → Agent** and choose one you have a plan for. It offers to install and sign in to those that are missing.
 
-`Ctrl+Shift+Space` shows and hides the bar. **`Esc` stops everything.** phase opens when you sign in to Windows; the switch for that is in **Settings → General**.
+`Ctrl+Shift+Space` shows and hides the bar. **`Esc` stops everything.** If phase should open when you sign in to Windows, switch that on in **Settings → General**.
 
 More ways, including a script that also updates and removes phase: [docs/INSTALL.md](docs/INSTALL.md).
 

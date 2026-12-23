@@ -30,7 +30,7 @@
   let rows = $derived<Record<Exclude<SettingsTab, 'agent' | 'live' | 'storage' | 'commands'>, Row[]>>({
     general: [
       { kind: 'seg', key: 'ui.lang', label: S.tr('s_language'), opts: [['en', 'English'], ['tr', 'Türkçe']] },
-      { kind: 'sw', key: 'app.startup', label: S.tr('s_startup'), def: true },
+      { kind: 'sw', key: 'app.startup', label: S.tr('s_startup'), def: false },
       { kind: 'seg', key: 'safety.level', label: S.tr('s_safety'), opts: [['strict', S.tr('sf_strict')], ['balanced', S.tr('sf_balanced')], ['off', S.tr('sf_off')]] },
       { kind: 'seg', key: 'ui.motion', label: S.tr('s_motion'), opts: [['human', S.tr('m_human')], ['demo', S.tr('m_demo')], ['max', S.tr('m_max')]] },
       { kind: 'sw', key: 'agent.quick', label: S.tr('s_quick'), def: true },

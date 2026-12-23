@@ -63,7 +63,7 @@ Bütün iş boyunca kurallar:
 - İstemcinin yeniden başlatılması ya da MCP sunucularının yenilenmesi gerekir. Nasıl yapılacağını söyle, sonrasında yapıştıracağım tek bir cümle ver.
 - Sonra phase'in `status` aracını, ardından {"mode": "text"} ile `observe` aracını çağır; öndeki pencerenin hangisi olduğunu söyle. Hiçbir şeye tıklama, hiçbir şey yazma.
 
-8. adım. En çok on satırda özetle: sürüm, klasör, değişen ayar dosyası ve kopyasının yeri, denemenin sonucu, hepsinin nasıl kaldırılacağı. Şu dördünü de söyle: Ctrl+Shift+Space çubuğu gösterir ve gizler; Esc her şeyi durdurur; phase Windows'la birlikte açılır, bunu Ayarlar → Genel'den kapatabilirim; phase'in sana gösterdikleri, üzerinde çalıştığın modelin sağlayıcısına gider.
+8. adım. En çok on satırda özetle: sürüm, klasör, değişen ayar dosyası ve kopyasının yeri, denemenin sonucu, hepsinin nasıl kaldırılacağı. Şu dördünü de söyle: Ctrl+Shift+Space çubuğu gösterir ve gizler; Esc her şeyi durdurur; phase Windows'la birlikte kendiliğinden açılmaz, istersem bunu Ayarlar → Genel'den açabilirim; phase'in sana gösterdikleri, üzerinde çalıştığın modelin sağlayıcısına gider.
 ```
 
 ## b) Tek bir istemciyi bağla

@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/phase-types", "crates/phase-win", "crates/phase-engine", "crates/phase-app"]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 license = "MIT"
 
