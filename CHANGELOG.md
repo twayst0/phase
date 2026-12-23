@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Several monitors.** phase works on the monitor the window in front is on, and follows it to another one. An agent can look at each of them (`observe` with `monitor`), click there, drag from one to the other and move a window over; you can say "move the window to the other screen". On Windows, macOS and Linux with X11; in a Wayland session phase still sees one monitor.
+
 ## phase 1.2
 
 - **Linux and macOS.** The same phase: the bar, speech, its own cursor, the agents and the MCP server. New, and so far tried by automatic tests on real desktops, not by many people. What differs, and what was not tried yet: [docs/INSTALL.md](docs/INSTALL.md#linux).

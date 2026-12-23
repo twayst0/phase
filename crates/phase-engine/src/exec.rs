@@ -558,6 +558,10 @@ impl Engine {
         let t_start = ctx.t0.elapsed().as_millis() as u64;
         // v1.7: how things are before it ("geri al")
         let was = if self.undoing.load(std::sync::atomic::Ordering::SeqCst) { None } else { self.undo_before(&a).await };
+        // what it changes is looked for on the monitor it happens on
+        if let Some(p) = to_pt.or(pt) {
+            self.eye.work_at(p);
+        }
         let t0 = Instant::now();
         let shown = self.present(&a, el.as_ref(), pt, to_pt, &label, ctx).await;
         let done = match self.perform(&a, el.as_ref(), pt, to_pt, &label, ctx).await {
@@ -858,7 +862,7 @@ impl Engine {
     /// Wait until the screen has settled after an action at `at` (screen px). What was moving
     /// before the action (a stream, a video) is left out of it (v1.3).
     async fn settle_at(&self, base: Option<Fingerprint>, o: SettleOpts, at: Option<(i32, i32)>) -> Option<SettleResult> {
-        let b = self.backend.clone();
+        let b = self.eye.clone();
         let c = self.control.clone();
         let known = self.known_motion();
         self.screen

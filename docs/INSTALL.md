@@ -152,6 +152,7 @@ Wayland keeps programs apart, so phase has to ask the desktop. What it gets diff
 | **Sway** and relatives | directly | yes | set them in the desktop's own configuration |
 | **Hyprland** | directly | yes | with its portal |
 
+- phase sees one monitor, also when there are more. (On X11 it works on all of them.)
 - The bar and the cursor are X11 windows and need XWayland, which nearly every desktop has.
 - `Esc` stops the agent only while the bar is in front. The shortcut *Stop phase* (`Ctrl+Alt+Esc`) works everywhere if the desktop offers shortcuts. If your user may read input devices (group `input`), `Esc` works everywhere, too.
 - phase's bar can be seen in its own pictures there; phase paints over it.

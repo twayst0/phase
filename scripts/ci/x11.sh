@@ -11,8 +11,9 @@ Xvfb $DISPLAY -screen 0 $size +extension Composite +extension RANDR >/dev/null 2
 xvfb=$!
 for _ in $(seq 50); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.1; done
 if [ -n "${TWO:-}" ]; then
-  xrandr --setmonitor '*main' 1280/338x800/211+1280+0 screen
+  # the whole picture belongs to an output called "screen": the monitor that takes it over goes first
   xrandr --setmonitor side 1280/338x800/211+0+0 none
+  xrandr --setmonitor '*main' 1280/338x800/211+1280+0 screen
   xrandr --listmonitors
 fi
 dbus-run-session -- bash -c '

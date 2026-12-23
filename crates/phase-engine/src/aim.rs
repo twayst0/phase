@@ -161,7 +161,8 @@ impl Engine {
         }
         let b = self.eye.clone();
         let t0 = Instant::now();
-        let r = self.screen.run(move || b.capture().ok().map(|f| follow(&old, &f, at, half))).await.ok().flatten().unwrap_or(Follow::Blank);
+        let on = ctx.obs.as_ref().map(|o| o.space.monitor()).unwrap_or_else(|| self.here());
+        let r = self.screen.run(move || b.capture_of(on).ok().map(|f| follow(&old, &f, at, half))).await.ok().flatten().unwrap_or(Follow::Blank);
         if !matches!(r, Follow::Same | Follow::Blank) {
             log::info!("aim: the picture at {},{} → {r:?} ({} ms)", at.0, at.1, t0.elapsed().as_millis());
         }

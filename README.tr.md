@@ -222,7 +222,7 @@ Hepsi, açık açık: [docs/PRIVACY.md](docs/PRIVACY.md) · [SECURITY.md](SECURI
 
 ## Sınırları
 
-- Yalnızca ana ekranda çalışır.
+- Birden çok ekranda phase aynı anda tek bir ekranı görür: öndeki pencerenin olduğu ekranı ya da ajanın istediğini. Wayland oturumunda yalnızca ana ekranı görür.
 - Linux ve macOS yeni. Wayland masaüstlerinde phase, masaüstünün izin verdiği kadarını yapabilir: [nerede ne çalışır](docs/INSTALL.md#wayland) (İngilizce).
 - Ajan her turda ilk sözünden önce yaklaşık iki saniye düşünür. Çok adımlı, tanıdık olmayan bir iş bu yüzden hazır bildiklerinden çok daha yavaştır.
 - Bazı tarayıcılar ve oyunların çoğu sayfalarını UI Automation'a göstermez. phase onları OCR ile okur; sözcüklerde iyidir, çok küçük ya da süslü yazılarda zorlanır.

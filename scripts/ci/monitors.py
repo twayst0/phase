@@ -85,15 +85,18 @@ v = act({"type": "window", "op": "move", "window": process.split(".")[0], "monit
 check("1. window: ok" in v, "a window goes to the second monitor", v)
 v = tool("observe", "3-second")
 check(looking_at(v) == 2, "the view has followed it", v)
-field = re.search(r"\[(\d+)\] (?:edit|document)\b.*@\((\d+),(\d+)\)", v)
+field = re.search(r"\[(\d+)\] (?:edit|document)\b.*@\((\d+),(\d+)\) (\d+)x(\d+)", v)
 if check(field is not None, "its text field is listed there", v):
     v = act({"type": "click", "id": int(field.group(1))}, {"type": "type", "text": "Second screen 4711"}, picture="4-typed")
     v = tool("observe", "5-typed")
     check("4711" in v, "typing into it by id", v)
     # by the place in the picture of that monitor
-    act({"type": "click", "x": int(field.group(2)), "y": int(field.group(3)), "count": 3}, {"type": "type", "text": "by its place 815"})
+    x, y, w, h = (int(field.group(i)) for i in (2, 3, 4, 5))
+    # its first line: a triple click takes the line
+    r = act({"type": "click", "x": x - w // 2 + 40, "y": y - h // 2 + 8, "count": 3}, {"type": "type", "text": "by its place 815"})
     v = tool("observe", "6-by-place")
-    check("815" in v and "4711" not in v, "a triple click at x,y of that view, and typing over it", v)
+    check("815" in v and "4711" not in v, "a triple click at x,y of that view, and typing over it", r + "\n" + v)
+    check("screen changed" in r, "phase noticed the change there", r)
     w = tool("find", query="815")
     check("815" in w, "finding it there", w)
 

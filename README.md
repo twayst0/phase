@@ -222,7 +222,7 @@ All of it, plainly: [docs/PRIVACY.md](docs/PRIVACY.md) · [SECURITY.md](SECURITY
 
 ## Limits
 
-- Only the main monitor.
+- With several monitors phase sees one at a time: the one the window in front is on, or the one the agent asks for. In a Wayland session it is the main one only.
 - Linux and macOS are new. On a Wayland desktop phase depends on what the desktop allows: [what works where](docs/INSTALL.md#wayland).
 - An agent needs about two seconds before its first word, in every turn. An unfamiliar task with many steps is therefore much slower than a built-in one.
 - Some browsers and most games show nothing of their pages to UI Automation. phase reads those by OCR, which is good at words and worse at tiny or decorated text.

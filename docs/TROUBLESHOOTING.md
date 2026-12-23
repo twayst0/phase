@@ -97,7 +97,9 @@ Password managers and crypto wallets are blocked on purpose.
 
 ### Several monitors
 
-phase sees and uses only the main monitor. Move the window there, or make the other monitor the main one: Windows Settings → System → Display → Make this my main display.
+phase works on the monitor the window in front is on and follows it when that changes. An agent can look at another one (`observe` with `"monitor": 2`; 1 is the main one), click there, drag something across and move a window over. "Move the window to the other screen" works without an agent, too.
+
+If it looks at the wrong one, click the window you mean, then say what you want. In a Wayland session phase sees the main monitor only.
 
 ### It clicks beside the target
 

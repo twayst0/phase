@@ -19,12 +19,18 @@ use std::time::{Duration, Instant};
 /// The list of monitors is asked for again after this long (a cable is pulled now and then).
 const KNOWN_FOR: Duration = Duration::from_millis(700);
 
+/// `asked`: the window in front is not known yet.
+const ANY: isize = isize::MIN;
+
 #[derive(Default)]
 struct State {
     all: Vec<Monitor>,
     here: usize,
-    /// the agent asked for this one while that window (or none) was in front
+    /// this one was asked for, or something was done on it, while that window was in front
+    /// ([`ANY`]: whichever comes next)
     asked: Option<isize>,
+    /// a new task: the main monitor, unless a window says otherwise
+    fresh: bool,
     at: Option<Instant>,
 }
 
@@ -120,12 +126,23 @@ impl Eye {
         if s.all.len() < 2 {
             return;
         }
-        let Some(w) = w else { return };
+        let fresh = std::mem::take(&mut s.fresh);
+        let says = |w: &&WindowInfo| !w.minimized && !w.rect.is_empty() && !os::is_desktop(&w.process, &w.title);
+        let Some(w) = w.filter(|w| says(w) || s.asked.is_some()) else {
+            if fresh {
+                s.here = 0;
+            }
+            return;
+        };
         match s.asked {
+            Some(ANY) => {
+                s.asked = Some(w.hwnd);
+                return;
+            }
             Some(h) if h == w.hwnd => return,
             _ => s.asked = None,
         }
-        if w.minimized || w.rect.is_empty() || os::is_desktop(&w.process, &w.title) {
+        if !says(&w) {
             return;
         }
         if let Some(i) = most_on(&s.all, w.rect).filter(|i| *i != s.here) {
@@ -148,16 +165,31 @@ impl Eye {
         }
         if n > 1 {
             s.here = i;
-            s.asked = Some(front.unwrap_or(0));
+            s.asked = Some(front.unwrap_or(ANY));
+            s.fresh = false;
         }
         Ok(())
+    }
+
+    /// Something is about to happen at this point: its monitor is the one to watch, until another
+    /// window comes to the front.
+    pub fn work_at(&self, (x, y): (i32, i32)) {
+        let mut s = self.st.lock();
+        if s.all.len() < 2 {
+            return;
+        }
+        if let Some(i) = s.all.iter().position(|m| m.rect.contains(x, y)).filter(|i| *i != s.here) {
+            s.here = i;
+            s.asked = Some(ANY);
+            s.fresh = false;
+        }
     }
 
     /// A new task: back to the main monitor; the window in front moves it on.
     pub fn home(&self) {
         let mut s = self.st.lock();
         s.asked = None;
-        s.here = 0;
+        s.fresh = true;
     }
 
     pub fn capture(&self) -> anyhow::Result<Frame> {
@@ -365,6 +397,40 @@ mod tests {
 
     fn win(hwnd: isize, title: &str, rect: Rect, foreground: bool) -> WindowInfo {
         WindowInfo { hwnd, title: title.into(), process: "app.exe".into(), rect, foreground, ..Default::default() }
+    }
+
+    #[test]
+    fn where_phase_looks() {
+        let d = crate::fake::desktop();
+        *d.second.lock() = Some(crate::fake::Second { rect: Rect::new(1600, 0, 1280, 720), title: "B".into(), process: "b.exe".into(), window: Rect::new(1700, 0, 900, 600), elements: vec![], active: false, clicked: vec![] });
+        let e = Eye::new(d);
+        let at = |e: &Eye| e.index().0;
+        let (a, b) = (win(1, "A", Rect::new(0, 0, 800, 600), true), win(2, "B", Rect::new(1700, 0, 900, 600), true));
+        let desk = WindowInfo { process: "explorer.exe".into(), ..win(3, "Program Manager", Rect::new(0, 0, 2880, 900), true) };
+        assert_eq!(at(&e), 0);
+        e.front(Some(&b));
+        assert_eq!(at(&e), 1);
+        // its window was closed, the desktop is in front: still there; a new task starts on the main one
+        e.front(Some(&desk));
+        assert_eq!(at(&e), 1);
+        e.home();
+        e.front(Some(&desk));
+        assert_eq!(at(&e), 0);
+        // asked for: until another window comes up
+        e.ask(1, Some(1)).unwrap();
+        e.front(Some(&a));
+        assert_eq!(at(&e), 1);
+        e.front(Some(&win(9, "C", Rect::new(10, 10, 800, 600), true)));
+        assert_eq!(at(&e), 0);
+        // a click over there, with a window here still in front for a moment
+        e.work_at((1700, 50));
+        e.front(Some(&a));
+        assert_eq!(at(&e), 1);
+        e.front(Some(&b));
+        assert_eq!(at(&e), 1);
+        e.front(Some(&a));
+        assert_eq!(at(&e), 0);
+        assert!(e.ask(2, None).unwrap_err().contains("there are 2"));
     }
 
     #[test]

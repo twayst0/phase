@@ -165,6 +165,9 @@ struct DodgeState {
     gen: u64,
 }
 
+/// The task of a client that calls the tools without one of phase's own tasks: call by call.
+pub(crate) const MCP_TASK: &str = "(MCP client task)";
+
 pub struct Engine {
     me: Weak<Engine>,
     rt: tokio::runtime::Handle,
@@ -792,7 +795,9 @@ impl Engine {
 
     pub(crate) async fn begin(&self, task: &str) {
         self.control.reset();
-        self.eye.home();
+        if task != MCP_TASK {
+            self.eye.home();
+        }
         {
             let p = self.prefs.lock().clone();
             let mut s = self.safety.lock();

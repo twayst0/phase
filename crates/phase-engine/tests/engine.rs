@@ -948,7 +948,7 @@ async fn two_monitors() {
 
     // by x,y of that view
     let r = texts(&c.tool("act", act(json!([{"type": "click", "x": 262, "y": 221}]))).await);
-    assert!(r.contains("1. click: ok"), "{r}");
+    assert!(r.contains("1. click: ok") && r.contains("screen changed"), "{r}");
     assert!(has("click 1860,120") || has("click 1862,121"), "{:?}", log());
     assert_eq!(fake.second.lock().as_ref().unwrap().clicked, ["Attach"]);
 
@@ -966,6 +966,13 @@ async fn two_monitors() {
     assert!(!fake.second.lock().as_ref().unwrap().active);
     let r = texts(&c.tool("act", act(json!([{"type": "click", "x": 1, "y": 1, "monitor": 3}]))).await);
     assert!(r.contains("there is no monitor 3; there are 2"), "{r}");
+
+    // words on a monitor that was asked for, while the active window is on the main one
+    c.tool("observe", json!({"mode": "text", "monitor": 2})).await;
+    fake.log.lock().clear();
+    let r = texts(&c.tool("act", act(json!([{"type": "click", "text": "Attach"}]))).await);
+    assert!(r.contains("1. click: ok") && has("click 1860,120"), "{r} {:?}", log());
+    c.tool("act", act(json!([{"type": "click", "x": 400, "y": 300, "monitor": 1}]))).await;
 
     // from the main one across to the other one
     c.tool("observe", json!({"mode": "text"})).await;
@@ -988,4 +995,19 @@ async fn two_monitors() {
     tokio::time::sleep(Duration::from_millis(750)).await;
     let v = texts(&c.tool("observe", json!({"mode": "text"})).await);
     assert!(v.contains("Text editor") && !v.contains("Monitors:"), "{v}");
+}
+
+/// "Pencereyi diğer ekrana taşı", without an agent; phase itself keeps to the monitor of the window.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_window_to_the_other_screen_by_voice() {
+    use phase_types::Backend;
+    let (e, fake) = engine(true);
+    *fake.second.lock() = Some(side_monitor());
+    fake.add_window_rect(1, Rect::new(800, 0, 800, 500));
+    let mut rx = e.subscribe();
+    e.handle_ui(json!({"type": "run", "task": "pencereyi diğer ekrana taşı"})).await;
+    let (end, _) = wait_for(&mut rx, "run_end", 15).await;
+    assert_eq!((end["ok"].as_bool(), end["summary"].as_str()), (Some(true), Some("Moved to the other screen.")), "{end}");
+    // it stood at the right edge: there, too
+    assert_eq!(fake.window_rect(1), Some(Rect::new(2080, -100, 800, 500)), "{:?}", fake.log.lock());
 }

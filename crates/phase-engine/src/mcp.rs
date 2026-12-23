@@ -377,7 +377,7 @@ impl Engine {
             self.control.set_active(true);
         } else {
             self.external_activity();
-            self.begin("(MCP client task)").await;
+            self.begin(crate::MCP_TASK).await;
         }
         self.motion_pause();
         let mut ctx = BatchCtx::new(self.last_obs.lock().clone());

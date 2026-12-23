@@ -63,7 +63,7 @@ What phase did is kept in a journal, with what was in front before and after eac
 
 `observe.rs` does two things at the same time:
 
-- **The picture** of the main monitor: DXGI Desktop Duplication, or GDI where that is not available.
+- **The picture** of one monitor, the one the window in front is on (`screens.rs`): DXGI Desktop Duplication, or GDI where that is not available.
 - **The elements** of the front window: UI Automation, all properties in one call per window. That is what screen readers use.
 
 Both become a numbered list and a screenshot with the numbers drawn on it.

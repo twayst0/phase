@@ -19,7 +19,7 @@ When a task goes to an agent, phase gives it:
 
 - your sentence and, for a follow-up, what the last task did;
 - the title of the window in front, the titles of the open windows, the elements in the front window with their names and values, and the text read from the picture;
-- screenshots of the main monitor;
+- screenshots of the monitor phase works on (with several: the one the window in front is on, or another one the agent asks for);
 - the names of apps in your Start menu, up to 90, so that it finds the one you mean;
 - the skills that fit the task, and the steps of a similar earlier task.
 
