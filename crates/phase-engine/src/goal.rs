@@ -208,7 +208,8 @@ impl Engine {
             let s = fold(s);
             q.iter().position(|q| s.contains(q.as_str()))
         };
-        let b = self.backend.clone();
+        self.follow_front().await;
+        let b = self.eye.clone();
         let Ok(Ok(snap)) = self.uia.run(move || b.snapshot(400)).await else { return None };
         if let Some(i) = snap.elements.iter().find_map(|e| has(&e.name).or_else(|| has(&e.value))).or_else(|| snap.windows.iter().find_map(|w| has(&w.title))) {
             return Some(texts[i]);

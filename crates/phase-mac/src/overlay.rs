@@ -1,5 +1,6 @@
-//! The stage's surfaces on macOS: one borderless, click-through window over the main display, above
-//! everything and on every space, with one Core Animation layer per surface. Layers may be changed
+//! The stage's surfaces on macOS: one borderless, click-through window over every display (macOS
+//! shows a window on one display only), above everything and on every space, with one Core
+//! Animation layer per surface; a surface moves to the window of the display it is on. Layers may be changed
 //! from any thread: the stage's own does it, all changes of a frame in one transaction. What is
 //! drawn on them: [`phase_draw::stage`].
 
@@ -32,10 +33,14 @@ pub fn start() -> anyhow::Result<Arc<Stage>> {
     Stage::start(move || Ok(Box::new(MacDesk::new(rx)) as Box<dyn Desk>), ring)
 }
 
-/// The window, once it is there. Main thread only.
-fn open(root: Retained<CALayer>, m: MainThreadMarker) -> Retained<NSWindow> {
-    let b = sys::main_bounds();
-    let frame = CGRect::new(CGPoint::new(0.0, 0.0), b.size);
+/// A display's place as AppKit counts it: y upwards from the bottom of the main one.
+fn cocoa(b: CGRect) -> CGRect {
+    CGRect::new(CGPoint::new(b.origin.x, crate::px::flip(b.origin.y, b.size.height, sys::main_bounds().size.height)), b.size)
+}
+
+/// The window over one display, once it is there. Main thread only.
+fn open(root: Retained<CALayer>, b: CGRect, m: MainThreadMarker) -> Retained<NSWindow> {
+    let frame = cocoa(b);
     let w = unsafe { NSWindow::initWithContentRect_styleMask_backing_defer(NSWindow::alloc(m), frame, NSWindowStyleMask::Borderless, NSBackingStoreType::Buffered, false) };
     unsafe { w.setReleasedWhenClosed(false) };
     w.setOpaque(false);
@@ -85,8 +90,31 @@ impl Batch {
     }
 }
 
+/// One display: its place in points (y down) and the layer everything on it hangs from.
+struct Pane {
+    b: CGRect,
+    root: Retained<CALayer>,
+    window: Shared,
+}
+
+type Panes = Rc<RefCell<Vec<Pane>>>;
+
+/// The display a point is on, else the nearest one's number.
+fn pane_at(all: &[CGRect], x: f64, y: f64) -> usize {
+    let out = |v: f64, a: f64, len: f64| (a - v).max(v - (a + len)).max(0.0);
+    let far = |b: &CGRect| {
+        let (dx, dy) = (out(x, b.origin.x, b.size.width), out(y, b.origin.y, b.size.height));
+        dx * dx + dy * dy
+    };
+    (0..all.len()).min_by(|a, b| far(&all[*a]).total_cmp(&far(&all[*b]))).unwrap_or(0)
+}
+
 struct Layer {
     l: Retained<CALayer>,
+    panes: Panes,
+    /// the display it is on, and its size in points
+    on: Cell<usize>,
+    size: Cell<(f64, f64)>,
     /// raising = the highest number so far
     top: Rc<Cell<f64>>,
     batch: Rc<Batch>,
@@ -95,7 +123,17 @@ struct Layer {
 impl Layer {
     fn at(&self, x: i32, y: i32) {
         let s = sys::scale();
-        self.l.setPosition(CGPoint::new(x as f64 / s, y as f64 / s));
+        let (x, y) = (x as f64 / s, y as f64 / s);
+        let panes = self.panes.borrow();
+        let (w, h) = self.size.get();
+        // by its middle: the pointer's picture is larger than the pointer
+        let i = if panes.len() < 2 { 0 } else { pane_at(&panes.iter().map(|p| p.b).collect::<Vec<_>>(), x + w / 2.0, y + h / 2.0) };
+        let Some(p) = panes.get(i) else { return };
+        if self.on.replace(i) != i {
+            self.l.removeFromSuperlayer();
+            p.root.addSublayer(&self.l);
+        }
+        self.l.setPosition(CGPoint::new(x - p.b.origin.x, y - p.b.origin.y));
     }
 }
 
@@ -119,6 +157,7 @@ impl Surface for Layer {
             let s = sys::scale();
             self.batch.begin();
             self.l.setContentsScale(s);
+            self.size.set((w as f64 / s, h as f64 / s));
             self.l.setBounds(CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(w as f64 / s, h as f64 / s)));
             let any: &objc2::runtime::AnyObject = (*img).as_ref();
             unsafe { self.l.setContents(Some(any)) };
@@ -163,50 +202,85 @@ type Shared = Arc<parking_lot::Mutex<Option<Carry<Retained<NSWindow>>>>>;
 
 struct MacDesk {
     rx: Receiver<()>,
-    root: Retained<CALayer>,
-    window: Shared,
+    panes: Panes,
     top: Rc<Cell<f64>>,
     batch: Rc<Batch>,
-    /// the display as it was when the window was fitted to it
-    fitted: RefCell<(Instant, CGSize)>,
+    /// when the windows were last compared with the displays
+    fitted: Cell<Instant>,
+}
+
+/// The displays in points, the main one first.
+fn displays() -> Vec<CGRect> {
+    let main = sys::main_bounds();
+    let mut v = vec![main];
+    v.extend(sys::display_ids().into_iter().map(|d| objc2_core_graphics::CGDisplayBounds(d)).filter(|b| !same(b, &main)));
+    v
+}
+
+fn same(a: &CGRect, b: &CGRect) -> bool {
+    a.origin.x == b.origin.x && a.origin.y == b.origin.y && a.size.width == b.size.width && a.size.height == b.size.height
+}
+
+fn pane(b: CGRect) -> Pane {
+    let root = CALayer::new();
+    root.setAnchorPoint(CGPoint::new(0.0, 0.0));
+    root.setBounds(CGRect::new(CGPoint::new(0.0, 0.0), b.size));
+    // y counts from the top, as everywhere in phase
+    root.setGeometryFlipped(true);
+    let window: Shared = Default::default();
+    let (slot, carry) = (window.clone(), Carry::new(root.clone()));
+    // not at once, even on the main thread: the event loop has to make the application first
+    sys::main_async(move |m| {
+        *slot.lock() = Some(Carry::new(open(carry.take(), b, m)));
+    });
+    Pane { b, root, window }
+}
+
+fn close(window: &Shared) {
+    let w = window.clone();
+    sys::main_async(move |_| {
+        if let Some(w) = w.lock().take() {
+            w.get().orderOut(None);
+        }
+    });
 }
 
 impl MacDesk {
     fn new(rx: Receiver<()>) -> MacDesk {
         unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0) };
-        let size = sys::main_bounds().size;
-        let root = CALayer::new();
-        root.setAnchorPoint(CGPoint::new(0.0, 0.0));
-        root.setBounds(CGRect::new(CGPoint::new(0.0, 0.0), size));
-        // y counts from the top, as everywhere in phase
-        root.setGeometryFlipped(true);
-        let window: Shared = Default::default();
-        let (slot, carry) = (window.clone(), Carry::new(root.clone()));
-        // not at once, even on the main thread: the event loop has to make the application first
-        sys::main_async(move |m| {
-            *slot.lock() = Some(Carry::new(open(carry.take(), m)));
-        });
-        MacDesk { rx, root, window, top: Rc::new(Cell::new(0.0)), batch: Rc::new(Batch::default()), fitted: RefCell::new((Instant::now(), size)) }
+        let panes = displays().into_iter().map(pane).collect();
+        MacDesk { rx, panes: Rc::new(RefCell::new(panes)), top: Rc::new(Cell::new(0.0)), batch: Rc::new(Batch::default()), fitted: Cell::new(Instant::now()) }
     }
 
-    /// The main display has another size now (or is another one).
+    /// A display has another size or place now, one was connected or pulled.
     fn fit(&self) {
-        let mut f = self.fitted.borrow_mut();
-        if f.0.elapsed() < Duration::from_secs(1) {
+        if self.fitted.get().elapsed() < Duration::from_secs(1) {
             return;
         }
-        let size = sys::main_bounds().size;
-        f.0 = Instant::now();
-        if size.width != f.1.width || size.height != f.1.height {
-            f.1 = size;
-            self.batch.begin();
-            self.root.setBounds(CGRect::new(CGPoint::new(0.0, 0.0), size));
-            let w = self.window.clone();
-            sys::main_async(move |_| {
-                if let Some(w) = w.lock().as_ref() {
-                    w.get().setFrame_display(CGRect::new(CGPoint::new(0.0, 0.0), size), true);
+        self.fitted.set(Instant::now());
+        let now = displays();
+        let mut panes = self.panes.borrow_mut();
+        for (i, b) in now.iter().enumerate() {
+            match panes.get_mut(i) {
+                None => panes.push(pane(*b)),
+                Some(p) if !same(&p.b, b) => {
+                    p.b = *b;
+                    self.batch.begin();
+                    p.root.setBounds(CGRect::new(CGPoint::new(0.0, 0.0), b.size));
+                    let (w, frame) = (p.window.clone(), cocoa(*b));
+                    sys::main_async(move |_| {
+                        if let Some(w) = w.lock().as_ref() {
+                            w.get().setFrame_display(frame, true);
+                        }
+                    });
                 }
-            });
+                _ => {}
+            }
+        }
+        // (a surface that hung there finds its way back with its next move)
+        let left = now.len().min(panes.len());
+        for p in panes.drain(left..) {
+            close(&p.window);
         }
     }
 }
@@ -214,12 +288,7 @@ impl MacDesk {
 impl Drop for MacDesk {
     fn drop(&mut self) {
         self.batch.end();
-        let w = self.window.clone();
-        sys::main_async(move |_| {
-            if let Some(w) = w.lock().take() {
-                w.get().orderOut(None);
-            }
-        });
+        self.panes.borrow().iter().for_each(|p| close(&p.window));
     }
 }
 
@@ -232,8 +301,10 @@ impl Desk for MacDesk {
         l.setContentsGravity(unsafe { kCAGravityTopLeft });
         self.top.set(self.top.get() + 1.0);
         l.setZPosition(self.top.get());
-        self.root.addSublayer(&l);
-        Some(Box::new(Layer { l, top: self.top.clone(), batch: self.batch.clone() }))
+        if let Some(p) = self.panes.borrow().first() {
+            p.root.addSublayer(&l);
+        }
+        Some(Box::new(Layer { l, panes: self.panes.clone(), on: Cell::new(0), size: Cell::new((0.0, 0.0)), top: self.top.clone(), batch: self.batch.clone() }))
     }
 
     fn scale_at(&self, _: i32, _: i32) -> f32 {
@@ -248,8 +319,8 @@ impl Desk for MacDesk {
         crate::windows::work_area(x, y)
     }
 
-    fn monitor_rect(&self, _: i32, _: i32) -> Rect {
-        sys::screen()
+    fn monitor_rect(&self, x: i32, y: i32) -> Rect {
+        crate::windows::displays().into_iter().map(|d| d.0).find(|r| r.contains(x, y)).unwrap_or_else(sys::screen)
     }
 
     fn caret(&self) -> Option<Rect> {

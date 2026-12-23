@@ -25,7 +25,7 @@ pub(crate) enum Area {
 
 /// The piece `r` of a frame, as its own BGRA picture.
 fn cut(f: &Frame, r: Rect) -> Option<(u32, u32, Vec<u8>)> {
-    let r = r.intersect(&Rect::new(0, 0, f.width as i32, f.height as i32));
+    let r = f.local(r).intersect(&Rect::new(0, 0, f.width as i32, f.height as i32));
     if r.w < 4 || r.h < 4 {
         return None;
     }
@@ -73,8 +73,8 @@ impl Engine {
     /// Take it, save it, copy it, show it. The event `shot` (also returned) has what the UI needs.
     pub(crate) async fn take_shot(&self, area: Area) -> Result<Value, String> {
         let t0 = Instant::now();
-        let (sw, sh) = self.backend.screen_size();
-        let full = Rect::new(0, 0, sw as i32, sh as i32);
+        self.follow_front().await;
+        let full = self.here();
         let b = self.backend.clone();
         let (rect, of) = match area {
             Area::Screen => (full, String::new()),
@@ -92,7 +92,7 @@ impl Engine {
             // the shell takes the bar out of the picture, the compositor draws a frame without it
             tokio::time::sleep(Duration::from_millis(90)).await;
         }
-        let b = self.backend.clone();
+        let b = self.eye.clone();
         let frame = self.screen.run(move || b.capture()).await;
         self.emit("shot_end", json!({"running": self.running()}));
         let frame = match frame {
@@ -212,13 +212,13 @@ impl Engine {
         } else {
             return Err("look needs id, text or x,y,w,h: which part?".into());
         };
-        let (sw, sh) = self.backend.screen_size();
+        let on = self.eye.all().into_iter().map(|m| m.rect).find(|m| m.contains(r.x + r.w / 2, r.y + r.h / 2)).unwrap_or_else(|| self.here());
         // a bare point or a small thing: with what is around it
         let (w, h) = if sized { (r.w.max(80), r.h.max(60)) } else { ((r.w + 60).max(480), (r.h + 60).max(300)) };
-        let (w, h) = (w.min(sw as i32), h.min(sh as i32));
-        let r = Rect::new((r.x + r.w / 2 - w / 2).clamp(0, sw as i32 - w), (r.y + r.h / 2 - h / 2).clamp(0, sh as i32 - h), w, h);
-        let b = self.backend.clone();
-        let f = self.screen.run(move || b.capture()).await.map_err(|e| e.to_string())?.map_err(|e| format!("{e:#}"))?;
+        let (w, h) = (w.min(on.w), h.min(on.h));
+        let r = Rect::new((r.x + r.w / 2 - w / 2).clamp(on.x, on.x + on.w - w), (r.y + r.h / 2 - h / 2).clamp(on.y, on.y + on.h - h), w, h);
+        let b = self.eye.clone();
+        let f = self.screen.run(move || b.capture_of(on)).await.map_err(|e| e.to_string())?.map_err(|e| format!("{e:#}"))?;
         let (w, h, px) = cut(&f, r).ok_or("look: that is outside of the screen")?;
         let grow = if w <= 700 && h <= 500 { 2 } else { 1 };
         let (tw, th) = ((w * grow) as usize, (h * grow) as usize);
@@ -251,7 +251,7 @@ mod tests {
                 px[i + 2] = y as u8; // red
             }
         }
-        let f = Frame { width: w, height: h, bgra: Arc::new(px), capture_ms: 0 };
+        let f = Frame { at: (0, 0), width: w, height: h, bgra: Arc::new(px), capture_ms: 0 };
         let (cw, ch, c) = cut(&f, Rect::new(30, 20, 50, 50)).unwrap(); // over the edge: clipped
         assert_eq!((cw, ch), (10, 10));
         assert_eq!((c[0], c[2]), (30, 20));

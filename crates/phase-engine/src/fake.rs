@@ -4,7 +4,7 @@
 
 use crate::frames::{draw_text, fill_rect, outline_rect, Rgb};
 use parking_lot::Mutex;
-use phase_types::{Backend, Element, Frame, MouseButton, Rect, Snapshot, TypeMode, WindowInfo};
+use phase_types::{Monitor, Backend, Element, Frame, MouseButton, Rect, Snapshot, TypeMode, WindowInfo};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
@@ -330,7 +330,35 @@ impl Board {
 /// Where the stream plays.
 pub const STREAM: Rect = Rect { x: 500, y: 100, w: 1000, h: 620 };
 
+/// A second monitor with a window of its own.
+#[derive(Debug, Clone)]
+pub struct Second {
+    pub rect: Rect,
+    /// its window (hwnd 50)
+    pub title: String,
+    pub process: String,
+    pub window: Rect,
+    pub elements: Vec<(&'static str, String, Rect)>,
+    /// its window is the active one
+    pub active: bool,
+    /// what was clicked there
+    pub clicked: Vec<String>,
+}
+
+impl Second {
+    pub const HWND: isize = 50;
+    fn info(&self) -> WindowInfo {
+        WindowInfo { hwnd: Self::HWND, title: self.title.clone(), process: self.process.clone(), pid: 50, rect: self.window, minimized: false, foreground: self.active }
+    }
+    fn elements(&self, max: usize) -> Vec<Element> {
+        let of = |(i, (role, name, rect)): (usize, &(&'static str, String, Rect))| Element { id: i as u32 + 1, role: role.to_string(), name: name.clone(), rect: *rect, enabled: true, window: self.title.clone(), ..Default::default() };
+        self.elements.iter().enumerate().take(max).map(of).collect()
+    }
+}
+
 pub struct FakeDesktop {
+    /// tests of several monitors
+    pub second: Mutex<Option<Second>>,
     pub st: Mutex<State>,
     pub log: Mutex<Vec<String>>,
     /// answer for `confirm_box` (tests)
@@ -365,8 +393,63 @@ impl Default for FakeDesktop {
 }
 
 impl FakeDesktop {
+    fn first_snapshot(&self, max_elements: usize) -> anyhow::Result<Snapshot> {
+        let t = Instant::now();
+        self.arrive();
+        let s = self.st.lock().clone();
+        let els: Vec<Element> = Self::elements(&s)
+            .into_iter()
+            .take(max_elements)
+            .enumerate()
+            .map(|(i, (role, name, rect, value, focused))| Element {
+                id: (i + 1) as u32,
+                role: role.into(),
+                name,
+                value,
+                rect,
+                enabled: true,
+                focused,
+                is_password: false,
+                automation_id: String::new(),
+                window: s.window.clone(),
+            })
+            .collect();
+        let focused = els.iter().find(|e| e.focused).map(|e| e.id);
+        let (aw, ap) = if s.start_open {
+            ("Start".to_string(), "StartMenuExperienceHost.exe".to_string())
+        } else if s.dialog {
+            ("Save As".to_string(), s.process.clone())
+        } else {
+            (s.window.clone(), s.process.clone())
+        };
+        Ok(Snapshot {
+            active_window: aw,
+            active_process: ap,
+            active_hwnd: 1,
+            focused,
+            elements: els,
+            windows: s
+                .windows
+                .iter()
+                .enumerate()
+                .map(|(i, (t, p))| WindowInfo {
+                    hwnd: (i + 1) as isize,
+                    title: t.clone(),
+                    process: p.clone(),
+                    pid: 100 + i as u32,
+                    rect: Rect::new(0, 0, W, H),
+                    minimized: false,
+                    foreground: i == 0,
+                })
+                .collect(),
+            screen: (W as u32, H as u32),
+            uia_ms: t.elapsed().as_millis() as u32,
+        })
+    }
+
     pub fn new() -> Self {
         FakeDesktop {
+            second: Mutex::new(None),
             st: Mutex::new(State {
                 text: String::new(),
                 focus: "editor",
@@ -846,60 +929,54 @@ impl Backend for FakeDesktop {
         } else {
             px
         };
-        Ok(Frame { width: W as u32, height: H as u32, bgra: px, capture_ms: t.elapsed().as_millis() as u32 })
+        Ok(Frame { at: (0, 0), width: W as u32, height: H as u32, bgra: px, capture_ms: t.elapsed().as_millis() as u32 })
+    }
+    fn monitors(&self) -> Vec<Monitor> {
+        let mut v = vec![Monitor { rect: Rect::new(0, 0, W, H), scale: 1.0 }];
+        v.extend(self.second.lock().as_ref().map(|s| Monitor { rect: s.rect, scale: 1.5 }));
+        v
+    }
+    fn capture_monitor(&self, m: Rect) -> anyhow::Result<Frame> {
+        let s = self.second.lock();
+        let s = s.as_ref().filter(|s| s.rect == m).ok_or_else(|| anyhow::anyhow!("no such monitor"))?;
+        let mut img = Rgb { w: m.w as usize, h: m.h as usize, px: vec![60; (m.w * m.h * 3) as usize] };
+        let l = |r: Rect| r.shift(-m.x, -m.y);
+        let r = l(s.window);
+        fill_rect(&mut img, r.x, r.y, r.x + r.w, r.y + r.h, if s.active { [235; 3] } else { [215; 3] });
+        for (i, (_, _, r)) in s.elements.iter().enumerate() {
+            let r = l(*r);
+            fill_rect(&mut img, r.x, r.y, r.x + r.w, r.y + r.h, [40 + 30 * (i as u8 % 5), 90, 160]);
+        }
+        let bgra = img.px.chunks_exact(3).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
+        Ok(Frame { at: (m.x, m.y), width: m.w as u32, height: m.h as u32, bgra: Arc::new(bgra), capture_ms: 1 })
+    }
+    fn snapshot_on(&self, max_elements: usize, monitor: Rect) -> anyhow::Result<Snapshot> {
+        let mut s = self.snapshot(max_elements)?;
+        if let Some(b) = self.second.lock().as_ref() {
+            if b.rect == monitor {
+                s.elements = b.elements(max_elements);
+                s.focused = None;
+            } else if b.active {
+                s.elements.clear();
+            }
+        }
+        Ok(s)
     }
     fn snapshot(&self, max_elements: usize) -> anyhow::Result<Snapshot> {
-        let t = Instant::now();
-        self.arrive();
-        let s = self.st.lock().clone();
-        let els: Vec<Element> = Self::elements(&s)
-            .into_iter()
-            .take(max_elements)
-            .enumerate()
-            .map(|(i, (role, name, rect, value, focused))| Element {
-                id: (i + 1) as u32,
-                role: role.into(),
-                name,
-                value,
-                rect,
-                enabled: true,
-                focused,
-                is_password: false,
-                automation_id: String::new(),
-                window: s.window.clone(),
-            })
-            .collect();
-        let focused = els.iter().find(|e| e.focused).map(|e| e.id);
-        let (aw, ap) = if s.start_open {
-            ("Start".to_string(), "StartMenuExperienceHost.exe".to_string())
-        } else if s.dialog {
-            ("Save As".to_string(), s.process.clone())
-        } else {
-            (s.window.clone(), s.process.clone())
-        };
-        Ok(Snapshot {
-            active_window: aw,
-            active_process: ap,
-            active_hwnd: 1,
-            focused,
-            elements: els,
-            windows: s
-                .windows
-                .iter()
-                .enumerate()
-                .map(|(i, (t, p))| WindowInfo {
-                    hwnd: (i + 1) as isize,
-                    title: t.clone(),
-                    process: p.clone(),
-                    pid: 100 + i as u32,
-                    rect: Rect::new(0, 0, W, H),
-                    minimized: false,
-                    foreground: i == 0,
-                })
-                .collect(),
-            screen: (W as u32, H as u32),
-            uia_ms: t.elapsed().as_millis() as u32,
-        })
+        if let Some(b) = self.second.lock().clone() {
+            let mut s = self.first_snapshot(max_elements)?;
+            if b.active {
+                s.windows.iter_mut().for_each(|w| w.foreground = false);
+                s.windows.insert(0, b.info());
+                (s.active_window, s.active_process, s.active_hwnd) = (b.title.clone(), b.process.clone(), Second::HWND);
+                s.elements = b.elements(max_elements);
+                s.focused = None;
+            } else {
+                s.windows.push(b.info());
+            }
+            return Ok(s);
+        }
+        self.first_snapshot(max_elements)
     }
     fn cursor_pos(&self) -> (i32, i32) {
         self.st.lock().cursor
@@ -914,6 +991,15 @@ impl Backend for FakeDesktop {
         Ok(())
     }
     fn click(&self, x: i32, y: i32, button: MouseButton, count: u32) -> anyhow::Result<()> {
+        if let Some(b) = self.second.lock().as_mut() {
+            b.active = b.rect.contains(x, y);
+            if b.active {
+                self.log.lock().push(format!("click {x},{y} {button:?} x{count}"));
+                self.st.lock().cursor = (x, y);
+                b.clicked.extend(b.elements.iter().find(|e| e.2.contains(x, y)).map(|e| e.1.clone()));
+                return Ok(());
+            }
+        }
         let mut s = self.st.lock();
         s.cursor = (x, y);
         self.log.lock().push(format!("click {x},{y} {button:?} x{count}"));
@@ -1091,7 +1177,10 @@ impl Backend for FakeDesktop {
         self.log.lock().push(format!("move_window {hwnd} {x},{y}"));
         Ok(())
     }
-    fn work_area(&self, _x: i32, _y: i32) -> Rect {
+    fn work_area(&self, x: i32, y: i32) -> Rect {
+        if let Some(b) = self.second.lock().as_ref().filter(|b| b.rect.contains(x, y)) {
+            return Rect::new(b.rect.x, b.rect.y, b.rect.w, b.rect.h - 40);
+        }
         Rect::new(0, 0, W, H - 48)
     }
     fn confirm_box(&self, title: &str, _text: &str, _timeout_s: u32) -> bool {
@@ -1115,6 +1204,9 @@ impl Backend for FakeDesktop {
     }
     fn front(&self) -> Option<WindowInfo> {
         self.arrive();
+        if let Some(b) = self.second.lock().as_ref().filter(|b| b.active) {
+            return Some(b.info());
+        }
         let s = self.st.lock();
         let title = if s.start_open { "Start".to_string() } else { s.window.clone() };
         let process = if s.start_open { "StartMenuExperienceHost.exe".to_string() } else { s.process.clone() };
@@ -1144,6 +1236,11 @@ impl Backend for FakeDesktop {
             return Ok(Some(WindowInfo { title: t, process: p, pid: sel.pid, ..Default::default() }));
         }
         self.log.lock().push(format!("window {op:?} {q}"));
+        if let phase_types::WinOp::Place(r) = op {
+            for (_, old) in self.windows_rects.lock().iter_mut().filter(|(h, _)| *h == sel.hwnd) {
+                *old = if r.w > 0 { r } else { Rect::new(r.x, r.y, old.w, old.h) };
+            }
+        }
         if op == phase_types::WinOp::Focus {
             return self.focus_window(&q);
         }

@@ -220,7 +220,7 @@ fn frame_of(s: &gstreamer::Sample) -> Option<Frame> {
     let (w, h) = (c.get::<i32>("width").ok()?, c.get::<i32>("height").ok()?);
     let map = s.buffer()?.map_readable().ok()?;
     let px = unpad(map.as_slice(), w as usize, h as usize)?;
-    Some(Frame { width: w as u32, height: h as u32, bgra: Arc::new(px), capture_ms: t0.elapsed().as_millis() as u32 })
+    Some(Frame { at: (0, 0), width: w as u32, height: h as u32, bgra: Arc::new(px), capture_ms: t0.elapsed().as_millis() as u32 })
 }
 
 /// Rows may be longer than the picture is wide.

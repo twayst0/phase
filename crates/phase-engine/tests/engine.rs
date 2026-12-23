@@ -413,7 +413,7 @@ fn text_view_matches_the_python_engine() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
     let raw: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("raw.json")).unwrap()).unwrap();
     for (sw, sh) in [(1920u32, 1080u32), (2560, 1440), (1366, 768)] {
-        let snap = Snap::from_platform(&platform_snapshot(&raw), sw, sh, 120);
+        let snap = Snap::from_platform(&platform_snapshot(&raw), Rect::new(0, 0, sw as i32, sh as i32), 120);
         let space = CoordSpace::for_screen(sw, sh, 1280);
         let got = format_snapshot(&snap, &space, true);
         let want = std::fs::read_to_string(dir.join(format!("snapshot_{sw}x{sh}.txt"))).unwrap();
@@ -898,4 +898,94 @@ async fn a_task_begins_where_it_is_about() {
     let started: Vec<_> = seen.iter().filter(|v| v["type"] == "run_start").map(|v| v["kind"].clone()).collect();
     assert_eq!(started, ["quick", "mcp"], "{seen:?}");
     assert_eq!(fake.state().window, "Volkan - Discord");
+}
+
+fn side_monitor() -> phase_engine::fake::Second {
+    phase_engine::fake::Second {
+        // right of the main one (1600×900) and a little higher
+        rect: Rect::new(1600, -100, 1280, 720),
+        title: "Team chat".into(),
+        process: "chat.exe".into(),
+        window: Rect::new(1700, 0, 1000, 560),
+        elements: vec![
+            ("button", "Attach".into(), Rect::new(1800, 100, 120, 40)),
+            ("edit", "Message".into(), Rect::new(1800, 480, 600, 40)),
+            ("listitem", "holiday.png".into(), Rect::new(2100, 200, 200, 30)),
+        ],
+        active: false,
+        clicked: vec![],
+    }
+}
+
+/// Two monitors: the view follows the window in front, another one can be asked for, and a point
+/// is the same place on the desktop whichever view it was read from.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_monitors() {
+    let (e, fake) = engine(false);
+    let mut c = Client::start(&e);
+    c.call("initialize", json!({})).await;
+    // one monitor: not a word about it, and no other to look at
+    let v = c.tool("observe", json!({})).await;
+    assert!(!texts(&v).to_lowercase().contains("monitor"), "{}", texts(&v));
+    let v = c.tool("observe", json!({"monitor": 2})).await;
+    assert!(v["isError"] == true && texts(&v).contains("only one monitor"), "{v}");
+
+    *fake.second.lock() = Some(side_monitor());
+    tokio::time::sleep(Duration::from_millis(750)).await;
+    let v = texts(&c.tool("observe", json!({"mode": "text"})).await);
+    assert!(v.contains("1 (main) = this view | 2 (right of the main one)"), "{v}");
+    assert!(v.contains("On monitor 2: “Team chat”") && v.contains("Text editor") && !v.contains("Attach"), "{v}");
+
+    // the other one: its picture, its window's elements, in its own coordinates
+    let v = c.tool("observe", json!({"monitor": 2})).await;
+    let t = texts(&v);
+    assert!(has_image(&v) && t.contains("2 (right of the main one) = this view"), "{t}");
+    assert!(t.contains("The active window is on monitor 1; the elements below are of “Team chat”"), "{t}");
+    assert!(t.contains("\"Attach\" @(260,220) 120x40") && !t.contains("Text editor"), "{t}");
+    let act = |a: Value| json!({"actions": a, "observe_after": false});
+    let log = || fake.log.lock().clone();
+    let has = |l: &str| log().iter().any(|x| x.starts_with(l));
+
+    // by x,y of that view
+    let r = texts(&c.tool("act", act(json!([{"type": "click", "x": 262, "y": 221}]))).await);
+    assert!(r.contains("1. click: ok"), "{r}");
+    assert!(has("click 1860,120") || has("click 1862,121"), "{:?}", log());
+    assert_eq!(fake.second.lock().as_ref().unwrap().clicked, ["Attach"]);
+
+    // its window is the active one now: the view goes there by itself; ids and words work there
+    let v = texts(&c.tool("observe", json!({"mode": "text"})).await);
+    assert!(v.contains("2 (right of the main one) = this view") && v.contains("Active window: Team chat") && !v.contains("The active window is on"), "{v}");
+    fake.log.lock().clear();
+    let r = texts(&c.tool("act", act(json!([{"type": "click", "text": "holiday.png"}]))).await);
+    assert!(r.contains("1. click: ok") && has("click 2200,215"), "{r} {:?}", log());
+
+    // a point on the main one, named from here
+    fake.log.lock().clear();
+    let r = texts(&c.tool("act", act(json!([{"type": "click", "x": 400, "y": 300, "monitor": 1}]))).await);
+    assert!(r.contains("ok") && has("click 500,375"), "{r} {:?}", log());
+    assert!(!fake.second.lock().as_ref().unwrap().active);
+    let r = texts(&c.tool("act", act(json!([{"type": "click", "x": 1, "y": 1, "monitor": 3}]))).await);
+    assert!(r.contains("there is no monitor 3; there are 2"), "{r}");
+
+    // from the main one across to the other one
+    c.tool("observe", json!({"mode": "text"})).await;
+    fake.log.lock().clear();
+    let r = texts(&c.tool("act", act(json!([{"type": "drag", "x": 400, "y": 300, "to_x": 700, "to_y": 330, "to_monitor": 2}]))).await);
+    let l = log();
+    let (down, up) = (l.iter().position(|x| x.starts_with("down")).unwrap(), l.iter().rposition(|x| x.starts_with("up")).unwrap());
+    assert!(l[..down].iter().any(|x| x == "move 500,375") && l[down..up].iter().any(|x| x == "move 2300,230"), "{r} {l:?}");
+
+    // a window goes over and keeps its place
+    fake.add_window_rect(1, Rect::new(0, 0, 800, 500));
+    let r = texts(&c.tool("act", act(json!([{"type": "window", "op": "move", "window": "Notepad", "monitor": 2}]))).await);
+    assert!(r.contains("ok"), "{r}");
+    use phase_types::Backend;
+    assert_eq!(fake.window_rect(1), Some(Rect::new(1600, -100, 800, 500)), "{:?}", log());
+
+    // a cable is pulled: back to the main one
+    c.tool("observe", json!({"monitor": 2, "mode": "text"})).await;
+    *fake.second.lock() = None;
+    tokio::time::sleep(Duration::from_millis(750)).await;
+    let v = texts(&c.tool("observe", json!({"mode": "text"})).await);
+    assert!(v.contains("Text editor") && !v.contains("Monitors:"), "{v}");
 }

@@ -14,13 +14,22 @@ pub const FP_BLOCK: usize = 4;
 /// Block-average summary of the green channel (≈ 8×8 screen-pixel blocks).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fingerprint {
+    /// the monitor it is of (its top-left on the desktop): two monitors are never alike
+    pub at: (i32, i32),
     pub w: usize,
     pub h: usize,
     pub data: Vec<u8>,
 }
 
 pub fn fingerprint(f: &Frame) -> Fingerprint {
-    fingerprint_bgra(&f.bgra, f.width as usize, f.height as usize)
+    Fingerprint { at: f.at, ..fingerprint_bgra(&f.bgra, f.width as usize, f.height as usize) }
+}
+
+impl Fingerprint {
+    /// Can the two be compared block by block?
+    pub fn like(&self, o: &Fingerprint) -> bool {
+        self.w == o.w && self.h == o.h && self.at == o.at
+    }
 }
 
 pub fn fingerprint_bgra(px: &[u8], w: usize, h: usize) -> Fingerprint {
@@ -38,7 +47,7 @@ pub fn fingerprint_bgra(px: &[u8], w: usize, h: usize) -> Fingerprint {
                 data.push(g(x, y));
             }
         }
-        return Fingerprint { w: gw, h: gh, data };
+        return Fingerprint { at: (0, 0), w: gw, h: gh, data };
     }
     let bw = gw / FP_BLOCK;
     let bh = gh / FP_BLOCK;
@@ -56,13 +65,13 @@ pub fn fingerprint_bgra(px: &[u8], w: usize, h: usize) -> Fingerprint {
             data[by * bw + bx] = (s / (FP_BLOCK * FP_BLOCK) as u32) as u8;
         }
     }
-    Fingerprint { w: bw, h: bh, data }
+    Fingerprint { at: (0, 0), w: bw, h: bh, data }
 }
 
 /// Number of blocks that differ by more than `thr` (1<<30 when shapes differ).
 pub fn changed_blocks(a: Option<&Fingerprint>, b: Option<&Fingerprint>, thr: u8) -> usize {
     match (a, b) {
-        (Some(a), Some(b)) if a.w == b.w && a.h == b.h => {
+        (Some(a), Some(b)) if a.like(b) => {
             a.data.iter().zip(&b.data).filter(|(x, y)| x.abs_diff(**y) > thr).count()
         }
         _ => 1 << 30,
@@ -87,9 +96,10 @@ pub fn diff_fraction(a: Option<&Fingerprint>, b: Option<&Fingerprint>, thr: u8) 
 /// (screen px) is flat now, and little has come in its place. (Spotify's search leaves its pane
 /// empty for half a second; the agent got that view, opened the picture, and waited for words.)
 pub fn emptied(was: &Fingerprint, now: &Fingerprint, r: Rect, screen: (u32, u32)) -> bool {
-    if was.w != now.w || was.h != now.h || was.w < 2 || was.h < 2 {
+    if !was.like(now) || was.w < 2 || was.h < 2 {
         return false;
     }
+    let r = r.shift(-was.at.0, -was.at.1);
     let (sx, sy) = (screen.0.max(1) as f64 / was.w as f64, screen.1.max(1) as f64 / was.h as f64);
     let (x0, y0) = ((r.x.max(0) as f64 / sx) as usize, (r.y.max(0) as f64 / sy) as usize);
     let (x1, y1) = ((((r.x + r.w) as f64 / sx) as usize).min(was.w - 1), (((r.y + r.h) as f64 / sy) as usize).min(was.h - 1));
@@ -277,6 +287,7 @@ pub fn draw_som(img: &mut Rgb, elements: &[El], space: &CoordSpace) {
     let sy = space.ih as f64 / space.sh as f64;
     for e in elements.iter().filter(|e| e.interactive()) {
         let (x1, y1, x2, y2) = e.bbox;
+        let (x1, y1, x2, y2) = (x1 - space.ox, y1 - space.oy, x2 - space.ox, y2 - space.oy);
         let b = ((x1 as f64 * sx) as i32, (y1 as f64 * sy) as i32, (x2 as f64 * sx) as i32, (y2 as f64 * sy) as i32);
         let color = PALETTE[e.id as usize % PALETTE.len()];
         outline_rect(img, b.0, b.1, b.2, b.3, color);
@@ -338,6 +349,8 @@ pub struct Scene<'a> {
 /// avatar (v1.3).
 #[derive(Debug, Clone)]
 pub struct Motion {
+    /// the monitor it was seen on (see [`Fingerprint::at`])
+    pub on: (i32, i32),
     pub w: usize,
     pub h: usize,
     pub area: Vec<bool>,
@@ -349,8 +362,13 @@ impl Motion {
         self.area.iter().filter(|a| **a).count()
     }
 
-    /// Does the screen move by itself at this pixel?
+    pub fn of(&self, f: &Fingerprint) -> bool {
+        self.w == f.w && self.h == f.h && self.on == f.at
+    }
+
+    /// Does the screen (this large) move by itself at this pixel of the desktop?
     pub fn at_px(&self, x: i32, y: i32, sw: u32, sh: u32) -> bool {
+        let (x, y) = (x - self.on.0, y - self.on.1);
         if sw == 0 || sh == 0 || x < 0 || y < 0 {
             return false;
         }
@@ -469,7 +487,7 @@ pub fn watch_motion(mut grab: impl FnMut() -> Option<Fingerprint>, total_ms: f64
         prev = fp;
         if el >= total_ms || should_abort() {
             let area = tr.area(el);
-            return Some(Motion { w: prev.w, h: prev.h, area, at: Instant::now() });
+            return Some(Motion { on: prev.at, w: prev.w, h: prev.h, area, at: Instant::now() });
         }
     }
 }
@@ -518,13 +536,14 @@ pub fn wait_settle(
         match grab() {
             Some(fp) => {
                 frames += 1;
-                if base_fp.as_ref().is_none_or(|b| b.w != fp.w || b.h != fp.h) {
+                if base_fp.as_ref().is_none_or(|b| !b.like(&fp)) {
                     base_fp = Some(fp.clone());
                     prev_fp = Some(fp.clone());
+                    ever.clear();
                 }
                 if ever.len() != fp.data.len() {
                     ever = vec![false; fp.data.len()];
-                    known = scene.known.filter(|m| m.w == fp.w && m.h == fp.h);
+                    known = scene.known.filter(|m| m.of(&fp));
                 }
                 let moved = changed_idx(&fp, prev_fp.as_ref(), 10).unwrap_or_default();
                 let fresh = !moved.is_empty();
@@ -607,9 +626,10 @@ impl MotionTracker {
 
 /// A (small) change within ~24 px of the action's point.
 fn near_changed(a: &Fingerprint, b: &Fingerprint, px: i32, py: i32) -> bool {
-    if a.w != b.w || a.h != b.h || a.w == 0 {
+    if !a.like(b) || a.w == 0 {
         return false;
     }
+    let (px, py) = (px - a.at.0, py - a.at.1);
     let step = (FP_SUB * FP_BLOCK) as i32;
     let (cx, cy) = (px / step, py / step);
     for y in (cy - 3).max(0)..(cy + 4).min(a.h as i32) {
@@ -625,7 +645,7 @@ fn near_changed(a: &Fingerprint, b: &Fingerprint, px: i32, py: i32) -> bool {
 
 /// Indices of the blocks that differ (None when the shapes differ).
 fn changed_idx(a: &Fingerprint, b: Option<&Fingerprint>, thr: u8) -> Option<Vec<u32>> {
-    let b = b.filter(|b| b.w == a.w && b.h == a.h)?;
+    let b = b.filter(|b| b.like(a))?;
     Some(a.data.iter().zip(&b.data).enumerate().filter(|(_, (x, y))| x.abs_diff(**y) > thr).map(|(i, _)| i as u32).collect())
 }
 
@@ -658,7 +678,7 @@ mod tests {
                     d[y * w + x] = if (x * 7 + y * 3 + k as usize) % 5 < 2 { 180 } else { 20 };
                 }
             }
-            Fingerprint { w, h, data: d }
+            Fingerprint { at: (0, 0), w, h, data: d }
         };
         let r = Rect::new(0, 0, 800, 480);
         let was = page(0, 5, 55);
@@ -762,7 +782,7 @@ mod tests {
     #[test]
     fn a_new_spinner_means_loading() {
         let t0 = Instant::now();
-        let known = Motion { w: 80, h: 45, area: vec![false; 80 * 45], at: t0 };
+        let known = Motion { on: (0, 0), w: 80, h: 45, area: vec![false; 80 * 45], at: t0 };
         let mut g = move || {
             let t = t0.elapsed().as_secs_f64() * 1000.0;
             let n = (t / 33.0) as usize;

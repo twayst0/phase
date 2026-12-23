@@ -119,11 +119,11 @@ impl Engine {
             }
             return false;
         };
-        let scale = self.backend.scale_factor().max(0.5);
+        let scale = self.eye.here().scale.max(0.5);
         let work = self.quick_work();
         let (w, h) = ((250.0 * scale) as i32, (70.0 * scale) as i32);
         let r = Rect::new(work.x + work.w - w - (18.0 * scale) as i32, work.y + (52.0 * scale) as i32, w, h); // below the buttons of a maximised window
-        let b = self.backend.clone();
+        let b = self.eye.clone();
         let light = match self.screen.run(move || b.capture()).await {
             Ok(Ok(f)) => crate::notes::is_dark(&f, r),
             _ => true,

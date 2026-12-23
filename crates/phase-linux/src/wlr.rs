@@ -158,9 +158,13 @@ impl Wlr {
         let vp: zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1 = globals.bind(&qh, 1..=2, ()).context("no virtual pointer")?;
         let vk: zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1 = globals.bind(&qh, 1..=1, ()).context("no virtual keyboard")?;
         let shm = globals.bind(&qh, 1..=1, ())?;
-        let output = globals.bind(&qh, 1..=4, ()).context("no monitor")?;
+        let output: wl_output::WlOutput = globals.bind(&qh, 1..=4, ()).context("no monitor")?;
         let seat: wl_seat::WlSeat = globals.bind(&qh, 1..=7, ())?;
-        let pointer = vp.create_virtual_pointer(Some(&seat), &qh, ());
+        // tied to the monitor that is in the picture: without that a place counts over all of them
+        let pointer = match wayland_client::Proxy::version(&vp) {
+            2.. => vp.create_virtual_pointer_with_output(Some(&seat), Some(&output), &qh, ()),
+            _ => vp.create_virtual_pointer(Some(&seat), &qh, ()),
+        };
         let keyboard = vk.create_virtual_keyboard(&seat, &qh, ());
         let mut line = Line { q, told: Told::default(), shm, output, copy, pointer, keyboard, layout: vec![], mods: 0, t0: Instant::now() };
         line.set_layout(&[])?;
@@ -248,7 +252,7 @@ impl Line {
         mem.seek(SeekFrom::Start(0))?;
         mem.read_exact(&mut data)?;
         let px = to_bgra(&data, w as usize, h as usize, stride as usize, swap, self.told.shot.upside_down);
-        Ok(Frame { width: w, height: h, bgra: Arc::new(px), capture_ms: t.elapsed().as_millis() as u32 })
+        Ok(Frame { at: (0, 0), width: w, height: h, bgra: Arc::new(px), capture_ms: t.elapsed().as_millis() as u32 })
     }
 
     fn act(&mut self, op: Op, size: (u32, u32)) -> Result<()> {

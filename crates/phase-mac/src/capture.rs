@@ -1,4 +1,4 @@
-//! Pictures of the main display through ScreenCaptureKit, without phase's own windows.
+//! Pictures of one display through ScreenCaptureKit, without phase's own windows.
 //!
 //! What may be in a picture is described by a filter: this display, minus this app. Making one
 //! takes a list of everything on the screen (~30 ms), so it is kept. It names the app, not its
@@ -12,12 +12,12 @@ use objc2::rc::{autoreleasepool, Retained};
 use objc2::AnyThread;
 use objc2_core_foundation::{CFData, CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
-    kCGColorSpaceSRGB, CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGBitmapContextCreate, CGContext, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, CGMainDisplayID, CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess,
+    kCGColorSpaceSRGB, CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGBitmapContextCreate, CGContext, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, CGDisplayBounds, CGMainDisplayID, CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess,
 };
 use objc2_foundation::{NSArray, NSError};
 use objc2_screen_capture_kit::{SCContentFilter, SCScreenshotManager, SCShareableContent, SCStreamConfiguration};
 use parking_lot::Mutex;
-use phase_types::Frame;
+use phase_types::{Frame, Rect};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::Arc;
@@ -41,6 +41,8 @@ const BGRA: u32 = 0x4247_5241;
 struct Ready {
     filter: Carry<Retained<SCContentFilter>>,
     display: u32,
+    /// the main display, or the one with this rectangle
+    of: Option<Rect>,
     /// phase itself was in the list, so its windows are left out
     own: bool,
     at: Instant,
@@ -48,7 +50,7 @@ struct Ready {
 
 #[derive(Default)]
 pub struct Capturer {
-    ready: Mutex<Option<Ready>>,
+    ready: Mutex<Vec<Ready>>,
 }
 
 /// A window of phase's has come up: the filter may not know the app yet.
@@ -84,35 +86,46 @@ fn content() -> Result<Retained<SCShareableContent>> {
     }
 }
 
-fn prepare() -> Result<Ready> {
+fn prepare(of: Option<Rect>) -> Result<Ready> {
     let c = content()?;
-    let id = CGMainDisplayID();
+    let id = display_of(of)?;
     let displays = unsafe { c.displays() };
-    let display = displays.iter().find(|d| unsafe { d.displayID() } == id).or_else(|| displays.iter().next()).ok_or_else(|| anyhow!("no display to take a picture of"))?;
+    let display = displays.iter().find(|d| unsafe { d.displayID() } == id).or_else(|| displays.iter().next().filter(|_| of.is_none())).ok_or_else(|| anyhow!("no display to take a picture of"))?;
     let me = std::process::id() as i32;
     let apps: Vec<_> = if sys::qa_mode() { Vec::new() } else { unsafe { c.applications() }.iter().filter(|a| unsafe { a.processID() } == me).collect() };
     let own = sys::qa_mode() || !apps.is_empty();
     let filter = unsafe { SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(SCContentFilter::alloc(), &display, &NSArray::from_retained_slice(&apps), &NSArray::new()) };
-    Ok(Ready { filter: Carry::new(filter), display: id, own, at: Instant::now() })
+    Ok(Ready { filter: Carry::new(filter), display: id, of, own, at: Instant::now() })
+}
+
+/// The display with this rectangle, as [`crate::windows::displays`] names it.
+fn display_of(of: Option<Rect>) -> Result<u32> {
+    let Some(r) = of else { return Ok(CGMainDisplayID()) };
+    let near = |a: i32, b: i32| (a - b).abs() <= 2;
+    sys::display_ids().into_iter().find(|d| {
+        let b = sys::to_rect(CGDisplayBounds(*d));
+        near(b.x, r.x) && near(b.y, r.y)
+    }).ok_or_else(|| anyhow!("that display is not there any more"))
 }
 
 impl Capturer {
-    fn shot(&self, w: u32, h: u32) -> Result<CFRetained<CGImage>> {
+    fn shot(&self, of: Option<Rect>, w: u32, h: u32) -> Result<CFRetained<CGImage>> {
         let mut g = self.ready.lock();
-        let old = match g.as_ref() {
+        let old = match g.iter().find(|r| r.of == of) {
             None => true,
             Some(r) => {
-                r.display != CGMainDisplayID() || r.at.elapsed() > Duration::from_secs(300) || (!r.own && r.at.elapsed() > Duration::from_millis(700) && NEW_WINDOW.load(Ordering::Relaxed))
+                display_of(of).ok() != Some(r.display) || r.at.elapsed() > Duration::from_secs(300) || (!r.own && r.at.elapsed() > Duration::from_millis(700) && NEW_WINDOW.load(Ordering::Relaxed))
             }
         };
         if old {
-            let r = prepare()?;
+            let r = prepare(of)?;
             if r.own {
                 NEW_WINDOW.store(false, Ordering::Relaxed);
             }
-            *g = Some(r);
+            g.retain(|x| x.of != of && x.at.elapsed() < Duration::from_secs(300));
+            g.push(r);
         }
-        let filter = g.as_ref().map(|r| r.filter.get().clone()).ok_or_else(|| anyhow!("no filter"))?;
+        let filter = g.iter().find(|r| r.of == of).map(|r| r.filter.get().clone()).ok_or_else(|| anyhow!("no filter"))?;
         drop(g);
         let conf = unsafe { SCStreamConfiguration::new() };
         unsafe {
@@ -139,23 +152,24 @@ impl Capturer {
         }
     }
 
-    pub fn capture(&self) -> Result<Frame> {
+    /// Of the main display, or of the one with this rectangle.
+    pub fn capture(&self, of: Option<Rect>) -> Result<Frame> {
         // without the permission every call would bring the system's dialog up again
         if !permitted() {
             bail!("phase may not see the screen yet: {}", crate::backend::ALLOW_SCREEN);
         }
         let t0 = Instant::now();
-        let r = sys::screen();
+        let r = of.unwrap_or_else(sys::screen);
         let (w, h) = (r.w.max(1) as u32, r.h.max(1) as u32);
         autoreleasepool(|_| {
-            let img = self.shot(w, h).or_else(|e| {
+            let img = self.shot(of, w, h).or_else(|e| {
                 // the filter's display may be gone (a cable was pulled)
                 log::debug!("capture: {e:#}; once more");
-                *self.ready.lock() = None;
-                self.shot(w, h)
+                self.ready.lock().clear();
+                self.shot(of, w, h)
             })?;
             let (bgra, w, h) = pixels(&img)?;
-            Ok(Frame { width: w, height: h, bgra: Arc::new(bgra), capture_ms: t0.elapsed().as_millis() as u32 })
+            Ok(Frame { at: (r.x, r.y), width: w, height: h, bgra: Arc::new(bgra), capture_ms: t0.elapsed().as_millis() as u32 })
         })
     }
 }

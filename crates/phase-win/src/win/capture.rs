@@ -1,9 +1,9 @@
-//! Screen capture of the primary monitor: DXGI Desktop Duplication on a dedicated thread, GDI
+//! Screen capture, one monitor at a time: DXGI Desktop Duplication on a dedicated thread, GDI
 //! BitBlt fallback. Frames are top-down BGRA.
 
 use super::windows::screen_size;
 use anyhow::{anyhow, Result};
-use phase_types::Frame;
+use phase_types::{Frame, Rect};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
@@ -29,15 +29,18 @@ use windows_sys::Win32::Graphics::Gdi::{
 pub const KIND_GDI: u8 = 0;
 pub const KIND_DXGI: u8 = 1;
 
+/// A picture of this monitor (None: the primary one), and who gets it.
+type Ask = (Option<Rect>, Sender<Result<Frame>>);
+
 /// Handle to the capture thread.
 pub struct Capturer {
-    tx: Sender<Sender<Result<Frame>>>,
+    tx: Sender<Ask>,
     kind: Arc<AtomicU8>,
 }
 
 impl Capturer {
     pub fn start() -> Capturer {
-        let (tx, rx) = channel::<Sender<Result<Frame>>>();
+        let (tx, rx) = channel::<Ask>();
         let kind = Arc::new(AtomicU8::new(KIND_GDI));
         let k = kind.clone();
         let spawned = std::thread::Builder::new().name("phase-capture".into()).spawn(move || capture_thread(rx, k));
@@ -55,16 +58,16 @@ impl Capturer {
         }
     }
 
-    pub fn capture(&self) -> Result<Frame> {
+    pub fn capture(&self, monitor: Option<Rect>) -> Result<Frame> {
         let (rtx, rrx) = channel();
-        if self.tx.send(rtx).is_ok() {
+        if self.tx.send((monitor, rtx)).is_ok() {
             match rrx.recv_timeout(Duration::from_secs(3)) {
                 Ok(r) => return r,
                 Err(_) => log::warn!("capture thread did not answer in 3 s; using GDI on the caller thread"),
             }
         }
         let mut g = Gdi::default();
-        let f = g.grab();
+        let f = g.grab(monitor.unwrap_or_else(primary));
         g.release();
         f
     }
@@ -72,32 +75,50 @@ impl Capturer {
 
 // ───────────────────────────── capture thread ─────────────────────────────
 
-fn capture_thread(rx: Receiver<Sender<Result<Frame>>>, kind: Arc<AtomicU8>) {
-    let mut dx: Option<Dxgi> = None;
-    let mut retry_at = Instant::now();
-    let mut backoff = Duration::from_secs(10);
-    let mut gdi = Gdi::default();
-    let mut last: Option<Frame> = None;
-    while let Ok(reply) = rx.recv() {
+fn primary() -> Rect {
+    let (w, h) = screen_size();
+    Rect::new(0, 0, w as i32, h as i32)
+}
+
+/// What the thread keeps for one monitor.
+struct Eye {
+    /// None: the primary one, whatever its size is now
+    of: Option<Rect>,
+    dx: Option<Dxgi>,
+    retry_at: Instant,
+    backoff: Duration,
+    gdi: Gdi,
+    last: Option<Frame>,
+    used: Instant,
+}
+
+impl Eye {
+    fn new(of: Option<Rect>) -> Eye {
+        Eye { of, dx: None, retry_at: Instant::now(), backoff: Duration::from_secs(10), gdi: Gdi::default(), last: None, used: Instant::now() }
+    }
+
+    fn look(&mut self, kind: &AtomicU8) -> Result<Frame> {
         let t0 = Instant::now();
-        if dx.is_none() && Instant::now() >= retry_at {
-            match Dxgi::new() {
+        self.used = t0;
+        let r = self.of.unwrap_or_else(primary);
+        if self.dx.is_none() && t0 >= self.retry_at {
+            match Dxgi::new(r) {
                 Ok(d) => {
-                    log::info!("capture: DXGI desktop duplication {}x{}", d.w, d.h);
-                    dx = Some(d);
-                    backoff = Duration::from_secs(10);
+                    log::info!("capture: DXGI desktop duplication {}x{} at {},{}", d.w, d.h, r.x, r.y);
+                    self.dx = Some(d);
+                    self.backoff = Duration::from_secs(10);
                 }
                 Err(e) => {
                     // e.g. remote desktop, Wine, basic display driver: retry rarely (creation can take 100s of ms)
-                    log::info!("capture: DXGI unavailable ({e}); using GDI, retry in {backoff:?}");
-                    retry_at = Instant::now() + backoff;
-                    backoff = (backoff * 3).min(Duration::from_secs(300));
+                    log::info!("capture: DXGI unavailable ({e}); using GDI, retry in {:?}", self.backoff);
+                    self.retry_at = Instant::now() + self.backoff;
+                    self.backoff = (self.backoff * 3).min(Duration::from_secs(300));
                 }
             }
         }
         let mut result: Option<Result<Frame>> = None;
-        if let Some(d) = dx.as_mut() {
-            match d.grab(last.as_ref()) {
+        if let Some(d) = self.dx.as_mut() {
+            match d.grab(r, self.last.as_ref()) {
                 Ok(Some(f)) => {
                     kind.store(KIND_DXGI, Ordering::Relaxed);
                     result = Some(Ok(f));
@@ -106,8 +127,8 @@ fn capture_thread(rx: Receiver<Sender<Result<Frame>>>, kind: Arc<AtomicU8>) {
                 Err(e) => {
                     let lost = e.code() == DXGI_ERROR_ACCESS_LOST;
                     log::info!("capture: DXGI {} ({e}); falling back to GDI", if lost { "access lost" } else { "error" });
-                    dx = None;
-                    retry_at = Instant::now() + if lost { Duration::from_millis(250) } else { Duration::from_secs(5) };
+                    self.dx = None;
+                    self.retry_at = Instant::now() + if lost { Duration::from_millis(250) } else { Duration::from_secs(5) };
                 }
             }
         }
@@ -115,17 +136,34 @@ fn capture_thread(rx: Receiver<Sender<Result<Frame>>>, kind: Arc<AtomicU8>) {
             Some(r) => r,
             None => {
                 kind.store(KIND_GDI, Ordering::Relaxed);
-                gdi.grab()
+                self.gdi.grab(r)
             }
         };
-        let result = result.map(|mut f| {
+        result.map(|mut f| {
             f.capture_ms = t0.elapsed().as_millis() as u32;
-            last = Some(f.clone());
+            self.last = Some(f.clone());
             f
-        });
-        let _ = reply.send(result);
+        })
     }
-    gdi.release();
+}
+
+fn capture_thread(rx: Receiver<Ask>, kind: Arc<AtomicU8>) {
+    let mut eyes: Vec<Eye> = Vec::new();
+    while let Ok((of, reply)) = rx.recv() {
+        // the others are let go after a while: each one holds a duplication and a picture
+        eyes.retain(|e| {
+            let keep = e.of == of || e.of.is_none() || e.used.elapsed() < Duration::from_secs(60);
+            if !keep {
+                log::debug!("capture: the monitor at {:?} is let go", e.of.map(|r| (r.x, r.y)));
+            }
+            keep
+        });
+        let i = eyes.iter().position(|e| e.of == of).unwrap_or_else(|| {
+            eyes.push(Eye::new(of));
+            eyes.len() - 1
+        });
+        let _ = reply.send(eyes[i].look(&kind));
+    }
 }
 
 // ───────────────────────────── DXGI ─────────────────────────────
@@ -140,7 +178,8 @@ struct Dxgi {
 }
 
 impl Dxgi {
-    fn new() -> windows::core::Result<Dxgi> {
+    /// Of the monitor with this rectangle.
+    fn new(of: Rect) -> windows::core::Result<Dxgi> {
         unsafe {
             let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
             let mut i = 0;
@@ -152,11 +191,11 @@ impl Dxgi {
                     j += 1;
                     let desc = output.GetDesc()?;
                     let r = desc.DesktopCoordinates;
-                    if !desc.AttachedToDesktop.as_bool() || r.left != 0 || r.top != 0 {
-                        continue; // not the primary monitor
+                    if !desc.AttachedToDesktop.as_bool() || (r.left, r.top) != (of.x, of.y) {
+                        continue; // another monitor
                     }
                     if desc.Rotation != DXGI_MODE_ROTATION_IDENTITY && desc.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED {
-                        return Err(windows::core::Error::new(DXGI_ERROR_ACCESS_LOST, "rotated primary monitor"));
+                        return Err(windows::core::Error::new(DXGI_ERROR_ACCESS_LOST, "rotated monitor"));
                     }
                     let base: IDXGIAdapter = adapter.cast()?;
                     let levels: [D3D_FEATURE_LEVEL; 4] =
@@ -194,9 +233,8 @@ impl Dxgi {
     }
 
     /// Ok(Some) = a frame (new, or `last` when nothing changed), Ok(None) = no frame available yet.
-    fn grab(&mut self, last: Option<&Frame>) -> windows::core::Result<Option<Frame>> {
-        let (sw, sh) = screen_size();
-        if (sw, sh) != (self.w, self.h) {
+    fn grab(&mut self, of: Rect, last: Option<&Frame>) -> windows::core::Result<Option<Frame>> {
+        if (of.w as u32, of.h as u32) != (self.w, self.h) {
             return Err(windows::core::Error::new(DXGI_ERROR_ACCESS_LOST, "display mode changed"));
         }
         let usable_last = last.filter(|f| f.width == self.w && f.height == self.h);
@@ -233,7 +271,7 @@ impl Dxgi {
                 }
                 self.ctx.Unmap(&staging, 0);
             }
-            Ok(Some(Frame { width: self.w, height: self.h, bgra: Arc::new(buf), capture_ms: 0 }))
+            Ok(Some(Frame { at: (of.x, of.y), width: self.w, height: self.h, bgra: Arc::new(buf), capture_ms: 0 }))
         })();
         unsafe {
             let _ = self.dup.ReleaseFrame();
@@ -267,6 +305,12 @@ impl Dxgi {
 
 // ───────────────────────────── GDI ─────────────────────────────
 
+impl Drop for Gdi {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
 /// Cached memory DC + DIB section for BitBlt captures.
 #[derive(Default)]
 struct Gdi {
@@ -274,8 +318,8 @@ struct Gdi {
 }
 
 impl Gdi {
-    fn grab(&mut self) -> Result<Frame> {
-        let (w, h) = screen_size();
+    fn grab(&mut self, of: Rect) -> Result<Frame> {
+        let (w, h) = (of.w.max(1) as u32, of.h.max(1) as u32);
         if self.mem.map(|m| (m.3, m.4)) != Some((w, h)) {
             self.release();
             self.mem = Some(Self::alloc(w, h)?);
@@ -286,14 +330,14 @@ impl Gdi {
             if screen.is_null() {
                 return Err(anyhow!("GetDC(screen) failed"));
             }
-            let ok = BitBlt(mem, 0, 0, w as i32, h as i32, screen, 0, 0, SRCCOPY | CAPTUREBLT);
+            let ok = BitBlt(mem, 0, 0, w as i32, h as i32, screen, of.x, of.y, SRCCOPY | CAPTUREBLT);
             ReleaseDC(std::ptr::null_mut(), screen);
             if ok == 0 {
                 return Err(anyhow!("BitBlt failed (secure desktop or no display?)"));
             }
             let len = (w * h * 4) as usize;
             let buf = std::slice::from_raw_parts(bits, len).to_vec();
-            Ok(Frame { width: w, height: h, bgra: Arc::new(buf), capture_ms: 0 })
+            Ok(Frame { at: (of.x, of.y), width: w, height: h, bgra: Arc::new(buf), capture_ms: 0 })
         }
     }
 

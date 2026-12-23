@@ -4,8 +4,9 @@
 //! `phase-engine` consumes them (and ships a fake implementation for tests).
 //!
 //! Conventions (all implementations MUST follow them):
-//! * Coordinates are **physical pixels of the primary monitor** (the process is per-monitor-v2 DPI
-//!   aware). `(0,0)` is the top-left of the primary monitor.
+//! * Coordinates are **physical pixels of the desktop** (the process is per-monitor-v2 DPI aware).
+//!   `(0,0)` is the top-left of the primary monitor; other monitors begin elsewhere, those left of
+//!   it or above it at negative places.
 //! * Every method may be called from **any thread**. Implementations own their thread affinity
 //!   (e.g. UI Automation calls are marshalled to a dedicated COM MTA worker; the overlay owns a
 //!   window thread with its own message loop). Methods must never require the caller to pump messages.
@@ -47,6 +48,22 @@ impl Rect {
         let y2 = (self.y + self.h).min(o.y + o.h);
         Rect::new(x1, y1, (x2 - x1).max(0), (y2 - y1).max(0))
     }
+    pub const fn shift(&self, dx: i32, dy: i32) -> Rect {
+        Rect::new(self.x + dx, self.y + dy, self.w, self.h)
+    }
+}
+
+/// One monitor.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Monitor {
+    pub rect: Rect,
+    /// 1.0 = 96 dpi
+    pub scale: f64,
+}
+
+/// The monitor under a point, else the first (primary) one.
+pub fn monitor_at(all: &[Monitor], (x, y): (i32, i32)) -> Option<Monitor> {
+    all.iter().find(|m| m.rect.contains(x, y)).or(all.first()).copied()
 }
 
 /// One UI Automation element (only interactive / meaningful ones are reported).
@@ -108,15 +125,30 @@ pub struct OcrWord {
     pub line: u32,
 }
 
-/// A captured frame of the primary monitor.
+/// A picture of one monitor.
 #[derive(Debug, Clone)]
 pub struct Frame {
+    /// Where on the desktop its top-left pixel is ((0,0): the primary monitor).
+    pub at: (i32, i32),
     pub width: u32,
     pub height: u32,
     /// Top-down BGRA, stride = width * 4. Alpha is undefined.
     pub bgra: Arc<Vec<u8>>,
     /// Milliseconds spent capturing.
     pub capture_ms: u32,
+}
+
+impl Frame {
+    /// A rectangle of the desktop in the pixels of this picture.
+    pub fn local(&self, r: Rect) -> Rect {
+        r.shift(-self.at.0, -self.at.1)
+    }
+}
+
+/// Words read from a picture, with their places on the desktop.
+pub fn words_at(at: (i32, i32), mut words: Vec<OcrWord>) -> Vec<OcrWord> {
+    words.iter_mut().for_each(|w| w.rect = w.rect.shift(at.0, at.1));
+    words
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,6 +189,24 @@ pub trait Backend: Send + Sync {
     /// WDA_EXCLUDEFROMCAPTURE on Windows 10 2004+.
     fn capture(&self) -> anyhow::Result<Frame>;
 
+    /// All monitors, the primary one first, the others from left to right. Backends that know only
+    /// one need not say anything.
+    fn monitors(&self) -> Vec<Monitor> {
+        let (w, h) = self.screen_size();
+        vec![Monitor { rect: Rect::new(0, 0, w as i32, h as i32), scale: self.scale_factor() }]
+    }
+    /// Like [`Backend::capture`], of the monitor with this rectangle (one of [`Backend::monitors`]).
+    fn capture_monitor(&self, monitor: Rect) -> anyhow::Result<Frame> {
+        anyhow::ensure!((monitor.x, monitor.y) == (0, 0), "the {} backend sees the main monitor only", self.name());
+        self.capture()
+    }
+    /// Like [`Backend::snapshot`], with the elements of what is in front on that monitor: the
+    /// foreground window when it is there, else the topmost window there. The active window is the
+    /// foreground one either way.
+    fn snapshot_on(&self, max_elements: usize, _monitor: Rect) -> anyhow::Result<Snapshot> {
+        self.snapshot(max_elements)
+    }
+
     /// UI Automation snapshot of the foreground window (+ taskbar) and the window list.
     fn snapshot(&self, max_elements: usize) -> anyhow::Result<Snapshot>;
 
@@ -185,7 +235,7 @@ pub trait Backend: Send + Sync {
     /// phase's own windows: hidden from snapshots/window lists and excluded from capture.
     fn set_excluded_hwnds(&self, hwnds: &[isize]);
     fn window_rect(&self, hwnd: isize) -> Option<Rect>;
-    /// Words on the screen inside `region` (OCR), for UIs UI Automation cannot see. `lang` is a
+    /// Words on the screen inside `region` (OCR; on one monitor), for UIs UI Automation cannot see. `lang` is a
     /// BCP-47 hint ("tr-TR"). Default: unsupported.
     fn ocr(&self, _region: Rect, _lang: &str) -> anyhow::Result<Vec<OcrWord>> {
         anyhow::bail!("OCR is not available on this platform")

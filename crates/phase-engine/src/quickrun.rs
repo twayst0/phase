@@ -59,8 +59,8 @@ fn matches_hint(w: &WindowInfo, hint: &str) -> bool {
 
 impl Engine {
     pub(crate) fn quick_work(&self) -> Rect {
-        let (sw, sh) = self.backend.screen_size();
-        self.backend.work_area(sw as i32 / 2, sh as i32 / 2)
+        let (x, y) = self.here().center();
+        self.backend.work_area(x, y)
     }
 
     pub(crate) async fn quick_obs(&self) -> Arc<Observation> {
@@ -117,7 +117,10 @@ impl Engine {
     async fn quick_windows(&self) -> Option<(String, Vec<WindowInfo>)> {
         let b = self.backend.clone();
         match self.uia.run(move || b.snapshot(0)).await {
-            Ok(Ok(s)) => Some((s.active_process, s.windows)),
+            Ok(Ok(s)) => {
+                self.eye.front(s.windows.iter().find(|w| w.foreground));
+                Some((s.active_process, s.windows))
+            }
             _ => None,
         }
     }
@@ -212,7 +215,9 @@ impl Engine {
     /// The window in front (cheap: no UI Automation).
     pub(crate) async fn front_now(&self) -> Option<WindowInfo> {
         let b = self.backend.clone();
-        tokio::task::spawn_blocking(move || b.front()).await.ok().flatten()
+        let w = tokio::task::spawn_blocking(move || b.front()).await.ok().flatten();
+        self.eye.front(w.as_ref());
+        w
     }
 
     /// v1.9: wait until the title of the window in front is another one: the page has changed.
@@ -435,9 +440,9 @@ impl Engine {
     /// v1.9: F on a video page, and a look whether it did it: a player that is still loading
     /// swallows the key.
     async fn go_full(&self, last: bool) -> Result<(), QErr> {
-        let (sw, sh) = self.backend.screen_size();
-        let full = Rect::new(0, 0, sw as i32, sh as i32);
-        let before = self.front_now().await.map(|w| w.rect).unwrap_or(full);
+        let before = self.front_now().await.map(|w| w.rect);
+        let full = self.here();
+        let before = before.unwrap_or(full);
         let act = json!({"type": "key", "keys": "f"});
         if before == full {
             // full already (or nobody can tell)
@@ -544,7 +549,7 @@ impl Engine {
 
     /// The foreground window's rect (for OCR), clipped to the work area.
     pub(crate) fn front_rect(obs: &Observation, work: Rect) -> Rect {
-        let r = obs.snap.windows.iter().find(|w| w.foreground).map(|w| w.rect).filter(|r| r.w > 50 && r.h > 50).unwrap_or(work);
+        let r = obs.in_front().map(|w| w.rect).filter(|r| r.w > 50 && r.h > 50).unwrap_or(work);
         let x1 = r.x.max(work.x);
         let y1 = r.y.max(work.y);
         let x2 = (r.x + r.w).min(work.x + work.w);
@@ -618,8 +623,7 @@ impl Engine {
                 continue;
             }
             let (cx, cy) = ((bb.0 + bb.2) / 2, (bb.1 + bb.3) / 2);
-            let ix = (cx as f64 * sp.iw as f64 / sp.sw as f64).round() as i64;
-            let iy = (cy as f64 * sp.ih as f64 / sp.sh as f64).round() as i64;
+            let (ix, iy) = { let (x, y) = sp.view((cx, cy)); (x as i64, y as i64) };
             let line = format!("- “{t}” at x={ix}, y={iy} ({}×{} px)", bb.2 - bb.0, bb.3 - bb.1);
             if !hits.iter().any(|(_, l)| l.ends_with(&line[line.find(" at ").unwrap_or(0)..])) {
                 hits.push((n.len(), line));
@@ -687,7 +691,7 @@ impl Engine {
                 let (x1, y1, x2, y2) = phrases[i].2;
                 let (cx, cy) = ((x1 + x2) / 2, (y1 + y2) / 2);
                 let sp = self.default_space();
-                let (ix, iy) = ((cx as f64 * sp.iw as f64 / sp.sw as f64).round(), (cy as f64 * sp.ih as f64 / sp.sh as f64).round());
+                let (ix, iy) = sp.view((cx, cy));
                 log::info!("quick: clicking OCR text {:?} at {cx},{cy}", phrases[i].1);
                 return self.q_act(json!({"type": "click", "x": ix, "y": iy}), None).await;
             }
@@ -816,6 +820,10 @@ impl Engine {
                 let (x, y) = self.default_space().to_model((front.rect.x + front.rect.w / 2) as f64, (front.rect.y + front.rect.h / 2) as f64);
                 json!({"type": "scroll", "direction": dir, "amount": n.parse::<u32>().unwrap_or(7), "x": x, "y": y})
             }
+            "win" if arg == "monitor" => match self.next_monitor().await {
+                Some(n) => json!({"type": "window", "op": "move", "monitor": n}),
+                None => return Err(QErr::NotFound("a second monitor".into())),
+            },
             "win" => json!({"type": "window", "op": arg}),
             "zoom" => json!({"type": "key", "keys": if arg == "-" { "ctrl+subtract" } else { "ctrl+add" }, "repeat": 2}),
             "full" if player && !typing().await => return self.go_full(last).await,

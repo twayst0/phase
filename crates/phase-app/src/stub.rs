@@ -156,7 +156,7 @@ pub mod fake {
             1.0
         }
         fn capture(&self) -> Result<Frame> {
-            Ok(Frame { width: 1280, height: 720, bgra: Arc::new(vec![40; 1280 * 720 * 4]), capture_ms: 1 })
+            Ok(Frame { at: (0, 0), width: 1280, height: 720, bgra: Arc::new(vec![40; 1280 * 720 * 4]), capture_ms: 1 })
         }
         fn snapshot(&self, _: usize) -> Result<Snapshot> {
             Ok(Snapshot { active_window: "Fake".into(), screen: (1280, 720), ..Default::default() })

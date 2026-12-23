@@ -4,7 +4,7 @@
 //! `CoordSpace` converts between the two.
 
 use crate::util::{clean, py_repr, py_round};
-use phase_types::{Element, Snapshot, WindowInfo};
+use phase_types::{Element, Rect, Snapshot, WindowInfo};
 
 pub const INTERACTIVE_ROLES: [&str; 19] = [
     "button", "edit", "link", "checkbox", "radio", "combobox", "listitem", "menuitem", "tab", "treeitem",
@@ -110,14 +110,15 @@ impl Snap {
 
     /// Platform snapshot → engine snapshot: role normalization, skip noise roles, then the same
     /// selection/ordering/numbering the v0.3 engine used.
-    pub fn from_platform(s: &Snapshot, sw: u32, sh: u32, max_elements: usize) -> Snap {
+    /// `screen`: what the view shows of the desktop (one monitor).
+    pub fn from_platform(s: &Snapshot, screen: Rect, max_elements: usize) -> Snap {
         let raw: Vec<El> = s.elements.iter().map(El::from_platform).collect();
         let focused_raw = s
             .focused
             .and_then(|fid| raw.iter().find(|e| e.id == fid).cloned())
             .or_else(|| raw.iter().find(|e| e.focused).cloned());
         let filtered: Vec<El> = raw.into_iter().filter(|e| !SKIP_ROLES.contains(&e.role.as_str())).collect();
-        let mut els = select_elements(filtered, sw as i32, sh as i32, max_elements);
+        let mut els = select_elements(filtered, screen, max_elements);
         if let Some(f) = &focused_raw {
             // mark the focused one in the selected list (by geometry + role) so FOCUSED shows up
             if let Some(m) = els.iter_mut().find(|e| e.focused || (e.bbox == f.bbox && e.role == f.role)) {
@@ -139,6 +140,9 @@ impl Snap {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CoordSpace {
+    /// where the monitor of the picture begins on the desktop
+    pub ox: i32,
+    pub oy: i32,
     pub sw: i32,
     pub sh: i32,
     pub iw: i32,
@@ -147,7 +151,7 @@ pub struct CoordSpace {
 
 impl CoordSpace {
     pub fn new(sw: u32, sh: u32, iw: u32, ih: u32) -> Self {
-        CoordSpace { sw: sw.max(1) as i32, sh: sh.max(1) as i32, iw: iw.max(1) as i32, ih: ih.max(1) as i32 }
+        CoordSpace { ox: 0, oy: 0, sw: sw.max(1) as i32, sh: sh.max(1) as i32, iw: iw.max(1) as i32, ih: ih.max(1) as i32 }
     }
     /// Screenshot space for a screen, capped at `max_width` (same rounding as Python).
     pub fn for_screen(sw: u32, sh: u32, max_width: u32) -> Self {
@@ -155,15 +159,27 @@ impl CoordSpace {
         let ih = py_round(sh as f64 * iw as f64 / sw.max(1) as f64).max(1) as u32;
         CoordSpace::new(sw, sh, iw, ih)
     }
+    /// … for one of several monitors.
+    pub fn for_monitor(r: Rect, max_width: u32) -> Self {
+        CoordSpace { ox: r.x, oy: r.y, ..CoordSpace::for_screen(r.w.max(1) as u32, r.h.max(1) as u32, max_width) }
+    }
+    /// The monitor the picture shows.
+    pub fn monitor(&self) -> Rect {
+        Rect::new(self.ox, self.oy, self.sw, self.sh)
+    }
     pub fn to_model(&self, x: f64, y: f64) -> (i64, i64) {
-        (py_round(x * self.iw as f64 / self.sw as f64), py_round(y * self.ih as f64 / self.sh as f64))
+        (py_round((x - self.ox as f64) * self.iw as f64 / self.sw as f64), py_round((y - self.oy as f64) * self.ih as f64 / self.sh as f64))
+    }
+    /// A pixel of the desktop as the agent writes it.
+    pub fn view(&self, p: (i32, i32)) -> (f64, f64) {
+        (((p.0 - self.ox) as f64 * self.iw as f64 / self.sw as f64).round(), ((p.1 - self.oy) as f64 * self.ih as f64 / self.sh as f64).round())
     }
     pub fn to_screen(&self, x: f64, y: f64) -> (i32, i32) {
         let sx = x * self.sw as f64 / self.iw as f64;
         let sy = y * self.sh as f64 / self.ih as f64;
         (
-            (py_round(sx).max(0) as i32).min(self.sw - 1),
-            (py_round(sy).max(0) as i32).min(self.sh - 1),
+            self.ox + (py_round(sx).max(0) as i32).min(self.sw - 1),
+            self.oy + (py_round(sy).max(0) as i32).min(self.sh - 1),
         )
     }
     pub fn describe(&self) -> String {
@@ -172,14 +188,14 @@ impl CoordSpace {
 }
 
 /// Visible, meaningful elements; de-duplicated, in reading order, numbered from 1.
-pub fn select_elements(elements: Vec<El>, sw: i32, sh: i32, max_elements: usize) -> Vec<El> {
+pub fn select_elements(elements: Vec<El>, screen: Rect, max_elements: usize) -> Vec<El> {
     // insertion-ordered "dict" keyed like the Python version
     let mut keys: Vec<(i32, i32, i32, i32, String)> = Vec::new();
     let mut vals: Vec<El> = Vec::new();
     for mut e in elements {
         let (x1, y1, x2, y2) = e.bbox;
-        let (x1, y1) = (x1.max(0), y1.max(0));
-        let (x2, y2) = (x2.min(sw), y2.min(sh));
+        let (x1, y1) = (x1.max(screen.x), y1.max(screen.y));
+        let (x2, y2) = (x2.min(screen.x + screen.w), y2.min(screen.y + screen.h));
         if x2 - x1 < 3 || y2 - y1 < 3 {
             continue;
         }
@@ -334,7 +350,7 @@ mod tests {
             el("button", "", (5, 5, 6, 6)),
             el("edit", "", (10, 50, 300, 80)),
         ];
-        let out = select_elements(els, 1920, 1080, 120);
+        let out = select_elements(els, Rect::new(0, 0, 1920, 1080), 120);
         let names: Vec<(&str, &str, u32)> = out.iter().map(|e| (e.role.as_str(), e.name.as_str(), e.id)).collect();
         assert_eq!(names, vec![("edit", "", 1), ("button", "Save", 2)]);
     }

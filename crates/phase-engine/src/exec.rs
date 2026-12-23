@@ -210,8 +210,11 @@ impl Engine {
                     None => Err(format!("element id {id} is not in the current element list; use a listed id or x,y")),
                 }
             }
-            Target::Pt(x, y) => {
-                let space = ctx.obs.as_ref().map(|o| o.space).unwrap_or_else(|| self.default_space());
+            Target::Pt(x, y) | Target::On(_, x, y) => {
+                let space = match *tgt {
+                    Target::On(n, ..) => self.space_of(n)?,
+                    _ => ctx.obs.as_ref().map(|o| o.space).unwrap_or_else(|| self.default_space()),
+                };
                 let (sx, sy) = space.to_screen(x, y);
                 let el = ctx.obs.as_ref().and_then(|o| {
                     o.snap.elements.iter().filter(|e| e.contains(sx, sy)).min_by_key(|e| e.area()).cloned()
@@ -536,9 +539,9 @@ impl Engine {
 
         let desc = describe(&a);
         let label = overlay_label(&a, el.as_ref().map(|e| e.name.as_str()));
-        let (sw, sh) = self.backend.screen_size();
+        let Rect { x: ox, y: oy, w: sw, h: sh } = self.here();
         let norm = pt.map(|(x, y)| {
-            json!([(x as f64 / sw.max(1) as f64 * 10_000.0).round() / 10_000.0, (y as f64 / sh.max(1) as f64 * 10_000.0).round() / 10_000.0])
+            json!([((x - ox) as f64 / sw.max(1) as f64 * 10_000.0).round() / 10_000.0, ((y - oy) as f64 / sh.max(1) as f64 * 10_000.0).round() / 10_000.0])
         });
         {
             let what = match el.as_ref().filter(|e| !e.name.is_empty()) {
@@ -789,7 +792,7 @@ impl Engine {
             out.glide = g as u32;
             let locks = matches!(t, "click" | "drag") || (t == "type" && a.target.is_some());
             if locks && p.lock_ms > 0 && cursor {
-                let (sw, sh) = self.backend.screen_size();
+                let Rect { w: sw, h: sh, .. } = self.here();
                 let rect = el.map(el_rect).filter(|r| {
                     let big = (r.w as i64 * r.h as i64) as f64 > 0.22 * sw as f64 * sh as f64 || r.w as f64 > 0.8 * sw as f64;
                     !big && r.w > 3 && r.h > 3 && r.contains(x, y)
@@ -1312,6 +1315,14 @@ impl Engine {
                 return Ok(done);
             }
             "window" | "focus" => {
+                let (x, y, w, h) = a.rect.unwrap_or((f64::NAN, f64::NAN, 0.0, 0.0));
+                if let (Some(n), "move", true) = (a.monitor, a.op, x.is_nan() || y.is_nan()) {
+                    done.act_at = at(ctx);
+                    let w = self.to_monitor(self.window_sel(a), n).await.map_err(ExecErr::Act)?;
+                    done.extra.insert("window".into(), json!(w.title));
+                    done.extra.insert("monitor".into(), json!(n));
+                    return Ok(done);
+                }
                 let op = match (t, a.op) {
                     ("focus", _) | (_, "focus") => WinOp::Focus,
                     (_, "minimize") => WinOp::Minimize,
@@ -1319,8 +1330,10 @@ impl Engine {
                     (_, "restore") => WinOp::Restore,
                     (_, "close") => WinOp::Close,
                     (_, "move") | (_, "resize") => {
-                        let (x, y, w, h) = a.rect.unwrap_or((f64::NAN, f64::NAN, 0.0, 0.0));
-                        let space = ctx.obs.as_ref().map(|o| o.space).unwrap_or_else(|| self.default_space());
+                        let space = match a.monitor {
+                            Some(n) => self.space_of(n).map_err(ExecErr::Act)?,
+                            None => ctx.obs.as_ref().map(|o| o.space).unwrap_or_else(|| self.default_space()),
+                        };
                         let (sx, sy) = if x.is_nan() || y.is_nan() { (i32::MIN, i32::MIN) } else { space.to_screen(x, y) };
                         let (sw, sh) = if w > 0.0 && h > 0.0 {
                             let (x2, y2) = space.to_screen(x.max(0.0) + w, y.max(0.0) + h);
@@ -1466,7 +1479,7 @@ impl Engine {
     /// v2.0: the old page is gone, the next one is not drawn yet: wait for it. True when that was so.
     async fn refilled(&self, was: Option<&Fingerprint>, w: &WindowInfo, done: &mut Done) -> bool {
         let Some(was) = was else { return false };
-        let (t0, screen) = (Instant::now(), self.backend.screen_size());
+        let (t0, screen) = (Instant::now(), { let r = self.here(); (r.w as u32, r.h as u32) });
         let mut blank = false;
         while let Some(now) = self.capture_fp().await {
             if !crate::frames::emptied(was, &now, w.rect, screen) {

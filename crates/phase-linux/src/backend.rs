@@ -6,7 +6,7 @@ use crate::way::{seat, Op};
 use crate::{apps, capture, clipboard, input, keysym, misc, ocr, wayland, windows, x};
 use anyhow::Result;
 use phase_draw::geom::{assign_ids, select_elements};
-use phase_types::{Backend, Element, Frame, MouseButton, OcrWord, Rect, Snapshot, TypeMode, WinOp, WinSel, WindowInfo};
+use phase_types::{Backend, Element, Frame, Monitor, MouseButton, OcrWord, Rect, Snapshot, TypeMode, WinOp, WinSel, WindowInfo};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -37,6 +37,51 @@ impl LinuxBackend {
                 wayland::focus(&self.a11y, &w);
             }
         }
+    }
+}
+
+/// The topmost window that is mostly on this monitor.
+fn topmost_on(windows: &[WindowInfo], monitor: Rect) -> Option<WindowInfo> {
+    let area = |r: Rect| r.w as i64 * r.h as i64;
+    windows.iter().find(|w| !w.minimized && !w.rect.is_empty() && area(w.rect.intersect(&monitor)) * 2 > area(w.rect)).cloned()
+}
+
+impl LinuxBackend {
+    /// `several`: only what is on the monitor `screen` counts, else the foreground window does.
+    fn read(&self, max_elements: usize, screen: Rect, several: bool) -> Result<Snapshot> {
+        let t0 = Instant::now();
+        let (sw, sh) = (screen.w as u32, screen.h as u32);
+        let windows = wayland::list(&self.a11y, 40);
+        let front = wayland::foreground(&self.a11y);
+        // several monitors: the window in front on the one that is looked at
+        let shown = match &front {
+            Some(w) if several && w.rect.intersect(&screen).is_empty() => topmost_on(&windows, screen).or_else(|| front.clone()),
+            _ => front.clone(),
+        };
+        let raw = self.a11y.finish_read(self.a11y.start_read(shown.clone(), true));
+        let max = max_elements.max(1);
+        let known = wayland::desktop() != wayland::Desktop::Closed;
+        let clip = shown.as_ref().filter(|_| known).map(|w| w.rect.intersect(&screen)).filter(|r| !r.is_empty()).unwrap_or(screen);
+        let budget = if raw.panel.is_empty() { 0 } else { (max / 5).clamp(4, 24).min(max / 2) };
+        let mut panel = select_elements(raw.panel, screen, budget);
+        let mut elements: Vec<Element> = select_elements(raw.window, clip, max.saturating_sub(panel.len()));
+        assign_ids(&mut elements, 1);
+        assign_ids(&mut panel, elements.len() as u32 + 1);
+        elements.extend(panel);
+        if !raw.error.is_empty() {
+            log::debug!("snapshot: {}", raw.error);
+        }
+        let of = |f: fn(&WindowInfo) -> String| front.as_ref().map(f).unwrap_or_default();
+        Ok(Snapshot {
+            active_window: of(|w| w.title.clone()),
+            active_process: of(|w| w.process.clone()),
+            active_hwnd: front.as_ref().map(|w| w.hwnd).unwrap_or(0),
+            focused: elements.iter().find(|e| e.focused).map(|e| e.id),
+            elements,
+            windows,
+            screen: (sw, sh),
+            uia_ms: t0.elapsed().as_millis() as u32,
+        })
     }
 }
 
@@ -104,7 +149,7 @@ impl Backend for LinuxBackend {
 
     fn capture(&self) -> Result<Frame> {
         if !x::wayland() {
-            return capture::capture();
+            return capture::capture(None);
         }
         let t0 = Instant::now();
         let mut f = seat().frame()?;
@@ -120,36 +165,31 @@ impl Backend for LinuxBackend {
         Ok(f)
     }
 
-    fn snapshot(&self, max_elements: usize) -> Result<Snapshot> {
-        let t0 = Instant::now();
-        let (sw, sh) = self.screen_size();
-        let screen = Rect::new(0, 0, sw as i32, sh as i32);
-        let windows = wayland::list(&self.a11y, 40);
-        let front = wayland::foreground(&self.a11y);
-        let raw = self.a11y.finish_read(self.a11y.start_read(front.clone(), true));
-        let max = max_elements.max(1);
-        let known = wayland::desktop() != wayland::Desktop::Closed;
-        let clip = front.as_ref().filter(|_| known).map(|w| w.rect.intersect(&screen)).filter(|r| !r.is_empty()).unwrap_or(screen);
-        let budget = if raw.panel.is_empty() { 0 } else { (max / 5).clamp(4, 24).min(max / 2) };
-        let mut panel = select_elements(raw.panel, screen, budget);
-        let mut elements: Vec<Element> = select_elements(raw.window, clip, max.saturating_sub(panel.len()));
-        assign_ids(&mut elements, 1);
-        assign_ids(&mut panel, elements.len() as u32 + 1);
-        elements.extend(panel);
-        if !raw.error.is_empty() {
-            log::debug!("snapshot: {}", raw.error);
+    /// In a Wayland session phase sees one monitor.
+    fn monitors(&self) -> Vec<Monitor> {
+        let (w, h) = self.screen_size();
+        if x::wayland() {
+            return vec![Monitor { rect: Rect::new(0, 0, w as i32, h as i32), scale: self.scale_factor() }];
         }
-        let of = |f: fn(&WindowInfo) -> String| front.as_ref().map(f).unwrap_or_default();
-        Ok(Snapshot {
-            active_window: of(|w| w.title.clone()),
-            active_process: of(|w| w.process.clone()),
-            active_hwnd: front.as_ref().map(|w| w.hwnd).unwrap_or(0),
-            focused: elements.iter().find(|e| e.focused).map(|e| e.id),
-            elements,
-            windows,
-            screen: (sw, sh),
-            uia_ms: t0.elapsed().as_millis() as u32,
-        })
+        let mut v: Vec<Monitor> = x::monitors().into_iter().map(|(r, _)| Monitor { rect: x::from_x(r), scale: x::scale() }).collect();
+        v.sort_by_key(|m| ((m.rect.x, m.rect.y) != (0, 0), m.rect.x, m.rect.y));
+        v
+    }
+
+    fn capture_monitor(&self, monitor: Rect) -> Result<Frame> {
+        if (monitor.x, monitor.y) == (0, 0) || x::wayland() {
+            return self.capture();
+        }
+        capture::capture(Some(monitor))
+    }
+
+    fn snapshot(&self, max_elements: usize) -> Result<Snapshot> {
+        let (w, h) = self.screen_size();
+        self.read(max_elements, Rect::new(0, 0, w as i32, h as i32), false)
+    }
+
+    fn snapshot_on(&self, max_elements: usize, monitor: Rect) -> Result<Snapshot> {
+        self.read(max_elements, monitor, true)
     }
 
     fn cursor_pos(&self) -> (i32, i32) {
@@ -264,7 +304,10 @@ impl Backend for LinuxBackend {
     }
 
     fn ocr(&self, region: Rect, lang: &str) -> Result<Vec<OcrWord>> {
-        ocr::ocr(self.capture()?, region, lang)
+        let on = phase_types::monitor_at(&self.monitors(), region.center()).map(|m| m.rect).unwrap_or_default();
+        let f = self.capture_monitor(on)?;
+        let (at, local) = (f.at, f.local(region));
+        Ok(phase_types::words_at(at, ocr::ocr(f, local, lang)?))
     }
 
     fn set_priority(&self, pid: u32, normal: bool) {

@@ -143,10 +143,10 @@ pub(crate) fn strip_of(front: Option<&phase_types::WindowInfo>, r: Rect) -> i32 
 impl Engine {
     /// The accessibility tree right now (no picture, `last_obs` untouched).
     pub(crate) async fn fresh_snap(&self) -> Option<Snap> {
-        let b = self.backend.clone();
-        let (sw, sh) = self.backend.screen_size();
+        let b = self.eye.clone();
+        let here = self.here();
         match self.uia.run(move || b.snapshot(240)).await {
-            Ok(Ok(s)) => Some(Snap::from_platform(&s, sw, sh, 240)),
+            Ok(Ok(s)) => Some(Snap::from_platform(&s, here, 240)),
             _ => None,
         }
     }
@@ -159,7 +159,7 @@ impl Engine {
         if self.known_motion().is_some_and(|m| m.at_px(at.0, at.1, old.width, old.height)) {
             return Follow::Blank;
         }
-        let b = self.backend.clone();
+        let b = self.eye.clone();
         let t0 = Instant::now();
         let r = self.screen.run(move || b.capture().ok().map(|f| follow(&old, &f, at, half))).await.ok().flatten().unwrap_or(Follow::Blank);
         if !matches!(r, Follow::Same | Follow::Blank) {
@@ -259,7 +259,7 @@ impl Engine {
     /// Screen px → pixels of the latest screenshot (what actions are written in).
     pub(crate) fn to_view(&self, p: (i32, i32), ctx: &BatchCtx) -> (f64, f64) {
         let sp = ctx.obs.as_ref().map(|o| o.space).unwrap_or_else(|| self.default_space());
-        ((p.0 as f64 * sp.iw as f64 / sp.sw as f64).round(), (p.1 as f64 * sp.ih as f64 / sp.sh as f64).round())
+        sp.view(p)
     }
 
     /// v1.4: `to_text` / `via_text` of a drag → what they mean now. Returns the action with the
@@ -309,17 +309,19 @@ impl Engine {
             }
             c
         };
-        let work = self.quick_work();
-        let w = (work.x, work.y, work.x + work.w, work.y + work.h);
-        let find = |els: &[&El]| -> Option<El> {
-            let v: Vec<(String, String, (i32, i32, i32, i32))> = els.iter().map(|e| (e.role.clone(), e.name.clone(), e.bbox)).collect();
-            pick_element_scored(&v, &cands, w, None).filter(|(_, sc)| *sc >= 74).map(|(i, _)| els[i].clone())
-        };
         let chained = ctx.index > 1;
         let t0 = Instant::now();
         let limit = if chained { CHAIN_WAIT } else { Duration::from_millis(350) };
         let mut wide = false;
         loop {
+            // what the step before opened may be on another monitor
+            self.follow_front().await;
+            let work = self.quick_work();
+            let w = (work.x, work.y, work.x + work.w, work.y + work.h);
+            let find = |els: &[&El]| -> Option<El> {
+                let v: Vec<(String, String, (i32, i32, i32, i32))> = els.iter().map(|e| (e.role.clone(), e.name.clone(), e.bbox)).collect();
+                pick_element_scored(&v, &cands, w, None).filter(|(_, sc)| *sc >= 74).map(|(i, _)| els[i].clone())
+            };
             // the accessibility tree first, as it is now
             let looked = self.fresh_snap().await;
             // (a page UI Automation cannot see into still tells which window is in front)
@@ -420,7 +422,7 @@ impl Engine {
 
     /// An x,y click inside / right next to a small control or an on-screen word → its centre.
     pub(crate) fn snap_click(&self, x: i32, y: i32, ctx: &BatchCtx) -> Option<(i32, i32, String)> {
-        let (sw, sh) = self.backend.screen_size();
+        let Rect { w: sw, h: sh, .. } = self.here();
         let small = |b: (i32, i32, i32, i32)| {
             let (w, h) = (b.2 - b.0, b.3 - b.1);
             w >= 4 && h >= 4 && w <= 520 && h <= 140 && (w as i64 * h as i64) < (sw as i64 * sh as i64) / 40

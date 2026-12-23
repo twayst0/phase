@@ -6,6 +6,7 @@
 use crate::elements::{format_snapshot, CoordSpace, El, Snap};
 use crate::frames::{changed_blocks, downscale_bgra, downscale_rgb, draw_som, encode_jpeg, fingerprint, Fingerprint};
 use crate::{tune, Engine};
+use phase_types::Rect;
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -42,15 +43,30 @@ impl Observation {
     }
 }
 
+impl Observation {
+    /// The window in front in this picture: the active one, or on another monitor than the active
+    /// one's the topmost there.
+    pub fn in_front(&self) -> Option<&phase_types::WindowInfo> {
+        crate::screens::in_front(&self.snap.windows, self.space.monitor())
+    }
+}
+
 impl Engine {
     pub(crate) fn default_space(&self) -> CoordSpace {
-        let (sw, sh) = self.backend.screen_size();
-        CoordSpace::for_screen(sw, sh, tune::MAX_IMAGE_WIDTH)
+        CoordSpace::for_monitor(self.here(), tune::MAX_IMAGE_WIDTH)
+    }
+
+    /// Several monitors: look at the one the front window is on.
+    pub(crate) async fn follow_front(&self) {
+        if self.eye.all().len() > 1 {
+            let e = self.eye.clone();
+            let _ = tokio::task::spawn_blocking(move || e.follow()).await;
+        }
     }
 
     /// Capture + fingerprint on the screen worker (None if capture failed).
     pub(crate) async fn capture_fp(&self) -> Option<Fingerprint> {
-        let b = self.backend.clone();
+        let b = self.eye.clone();
         self.screen.run(move || b.capture().ok().map(|f| fingerprint(&f))).await.ok().flatten()
     }
 
@@ -61,8 +77,9 @@ impl Engine {
         };
         let max_elements = max_elements.filter(|m| *m > 0).unwrap_or(tune::MAX_ELEMENTS);
         let t0 = Instant::now();
+        self.follow_front().await;
 
-        let b1 = self.backend.clone();
+        let b1 = self.eye.clone();
         let cap = self.screen.run(move || {
             let t = Instant::now();
             let r = b1.capture().map(|f| {
@@ -71,17 +88,21 @@ impl Engine {
             });
             (r, t.elapsed().as_secs_f64() * 1000.0)
         });
-        let b2 = self.backend.clone();
+        let b2 = self.eye.clone();
         let n = if mode == "vision" { 0 } else { max_elements };
         let snapf = self.uia.run(move || b2.snapshot(n));
         let (cap, snap) = tokio::join!(cap, snapf);
         let t_both = t0.elapsed().as_secs_f64() * 1000.0;
 
-        let (sw, sh) = self.backend.screen_size();
-        let space = CoordSpace::for_screen(sw, sh, tune::MAX_IMAGE_WIDTH);
+        // the picture's own monitor, should another window have come to the front meanwhile
+        let here = match &cap {
+            Ok((Ok((f, _)), _)) => Rect::new(f.at.0, f.at.1, f.width as i32, f.height as i32),
+            _ => self.here(),
+        };
+        let space = CoordSpace::for_monitor(here, tune::MAX_IMAGE_WIDTH);
         let mut snap: Snap = match snap {
             Ok(Ok(s)) => {
-                let mut sn = Snap::from_platform(&s, sw, sh, n);
+                let mut sn = Snap::from_platform(&s, here, n);
                 // phase-win degrades to "windows + no elements" when UI Automation fails
                 if n > 0 && s.elements.is_empty() {
                     sn.error = self.os().text("UI Automation returned no elements; target by x,y");
@@ -107,7 +128,7 @@ impl Engine {
                 let els = if som { snap.elements.clone() } else { vec![] };
                 // v1.2: a window UI Automation shows little of (a web page, a game): its icons
                 // get ids too, drawn on the screenshot with the rest
-                let blind = if som { blind_front(&snap) } else { None };
+                let blind = if som { blind_front(&snap, here) } else { None };
                 let mode2 = mode.clone();
                 let r = self
                     .screen
@@ -115,10 +136,13 @@ impl Engine {
                         let mut icons = Vec::new();
                         let mut els = els;
                         if let Some(region) = blind {
-                            let known: Vec<_> = els.iter().map(|e| e.bbox).collect();
+                            // (it knows the pixels of the picture only)
+                            let (ox, oy) = f.at;
+                            let known: Vec<_> = els.iter().map(|e| (e.bbox.0 - ox, e.bbox.1 - oy, e.bbox.2 - ox, e.bbox.3 - oy)).collect();
+                            let region = (region.0 - ox, region.1 - oy, region.2 - ox, region.3 - oy);
                             let next = els.iter().map(|e| e.id).max().unwrap_or(0) + 1;
                             for (i, bb) in crate::icons::find_icons(&f.bgra, f.width as usize, f.height as usize, region, &known).into_iter().enumerate() {
-                                icons.push(El { id: next + i as u32, role: "icon".into(), bbox: bb, enabled: true, ..Default::default() });
+                                icons.push(El { id: next + i as u32, role: "icon".into(), bbox: (bb.0 + ox, bb.1 + oy, bb.2 + ox, bb.3 + oy), enabled: true, ..Default::default() });
                             }
                             els.extend(icons.iter().cloned());
                         }
@@ -155,6 +179,10 @@ impl Engine {
         } else {
             format_snapshot(&snap, &space, true)
         };
+        let monitors = self.monitors_line(&snap.windows);
+        if !monitors.is_empty() {
+            text = format!("{monitors}\n{text}");
+        }
         if !cap_err.is_empty() && mode != "text" {
             text += &format!("\n(Screenshot unavailable: {cap_err})");
         }
@@ -203,8 +231,8 @@ impl Engine {
 
 /// v1.2: the foreground window's rect (screen px) when UI Automation lists fewer than a dozen
 /// elements inside it — the windows whose icons are worth finding in the picture.
-fn blind_front(snap: &Snap) -> Option<(i32, i32, i32, i32)> {
-    let front = snap.windows.iter().find(|w| w.foreground)?;
+fn blind_front(snap: &Snap, here: Rect) -> Option<(i32, i32, i32, i32)> {
+    let front = crate::screens::in_front(&snap.windows, here)?;
     let r = front.rect;
     if r.w < 200 || r.h < 150 {
         return None;

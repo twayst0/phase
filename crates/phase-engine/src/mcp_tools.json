@@ -17,6 +17,10 @@
         "max_elements": {
           "type": "integer",
           "description": "Max UI elements to list (120 if omitted)."
+        },
+        "monitor": {
+          "type": "integer",
+          "description": "Several monitors: look at this one (1 = the main one). Without it the view follows the window in front."
         }
       }
     },
@@ -90,6 +94,14 @@
               "to_y": {
                 "type": "number",
                 "description": "drag: destination y."
+              },
+              "monitor": {
+                "type": "integer",
+                "description": "Several monitors: x,y are of this one (1 = the main one). window move: the monitor it goes to."
+              },
+              "to_monitor": {
+                "type": "integer",
+                "description": "drag: to_x,to_y are of this monitor."
               },
               "to_text": {
                 "type": "string",

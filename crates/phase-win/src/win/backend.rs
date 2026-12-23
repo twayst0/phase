@@ -41,46 +41,28 @@ impl WinBackend {
     }
 }
 
-fn taskbar_hwnd() -> isize {
-    let cls = wide("Shell_TrayWnd");
-    unsafe { FindWindowW(cls.as_ptr(), std::ptr::null()) as isize }
-}
-
-impl Backend for WinBackend {
-    fn name(&self) -> &'static str {
-        "windows"
-    }
-
-    fn capture_kind(&self) -> &'static str {
-        self.capturer.kind()
-    }
-
-    fn screen_size(&self) -> (u32, u32) {
-        win::screen_size()
-    }
-
-    fn scale_factor(&self) -> f64 {
-        dpi::scale_factor()
-    }
-
-    fn capture(&self) -> Result<Frame> {
-        self.capturer.capture()
-    }
-
-    fn snapshot(&self, max_elements: usize) -> Result<Snapshot> {
+impl WinBackend {
+    /// `several`: only what is on the monitor `screen` counts, else the foreground window does.
+    fn read(&self, max_elements: usize, screen: Rect, several: bool) -> Result<Snapshot> {
         let t0 = Instant::now();
-        let (sw, sh) = win::screen_size();
-        let screen = Rect::new(0, 0, sw as i32, sh as i32);
+        let (sw, sh) = (screen.w as u32, screen.h as u32);
         let fg: Option<WindowInfo> = win::foreground();
         let fg_hwnd = fg.as_ref().map(|w| w.hwnd).unwrap_or(0);
-        let tb = taskbar_hwnd();
+        // several monitors: the window in front on the one that is looked at
+        let shown: Option<WindowInfo> = match &fg {
+            Some(w) if !several || !w.rect.intersect(&screen).is_empty() => fg.clone(),
+            _ if several => win::topmost_on(screen).or_else(|| fg.clone()),
+            _ => None,
+        };
+        let shown_hwnd = shown.as_ref().map(|w| w.hwnd).unwrap_or(0);
+        let tb = if several { win::taskbar_on(screen) } else { taskbar_hwnd() };
         // UI Automation runs on its worker while this thread enumerates the windows
-        let pending = self.uia.start_read(fg_hwnd, tb);
+        let pending = self.uia.start_read(shown_hwnd, tb);
         let windows = win::list(40);
         let raw = self.uia.finish_read(pending);
 
         let max = max_elements.max(1);
-        let fg_clip = fg
+        let fg_clip = shown
             .as_ref()
             .map(|w| w.rect.intersect(&screen))
             .filter(|r| !r.is_empty())
@@ -122,6 +104,50 @@ impl Backend for WinBackend {
             screen: (sw, sh),
             uia_ms: t0.elapsed().as_millis() as u32,
         })
+    }
+}
+
+fn taskbar_hwnd() -> isize {
+    let cls = wide("Shell_TrayWnd");
+    unsafe { FindWindowW(cls.as_ptr(), std::ptr::null()) as isize }
+}
+
+impl Backend for WinBackend {
+    fn name(&self) -> &'static str {
+        "windows"
+    }
+
+    fn capture_kind(&self) -> &'static str {
+        self.capturer.kind()
+    }
+
+    fn screen_size(&self) -> (u32, u32) {
+        win::screen_size()
+    }
+
+    fn scale_factor(&self) -> f64 {
+        dpi::scale_factor()
+    }
+
+    fn capture(&self) -> Result<Frame> {
+        self.capturer.capture(None)
+    }
+
+    fn monitors(&self) -> Vec<phase_types::Monitor> {
+        win::monitors()
+    }
+
+    fn capture_monitor(&self, monitor: Rect) -> Result<Frame> {
+        self.capturer.capture(Some(monitor).filter(|r| (r.x, r.y) != (0, 0)))
+    }
+
+    fn snapshot(&self, max_elements: usize) -> Result<Snapshot> {
+        let (w, h) = win::screen_size();
+        self.read(max_elements, Rect::new(0, 0, w as i32, h as i32), false)
+    }
+
+    fn snapshot_on(&self, max_elements: usize, monitor: Rect) -> Result<Snapshot> {
+        self.read(max_elements, monitor, true)
     }
 
     fn cursor_pos(&self) -> (i32, i32) {
@@ -260,8 +286,10 @@ impl Backend for WinBackend {
     }
 
     fn ocr(&self, region: Rect, lang: &str) -> Result<Vec<phase_types::OcrWord>> {
-        let f = self.capture()?;
-        super::ocr::ocr(f, region, lang)
+        let on = phase_types::monitor_at(&win::monitors(), region.center()).map(|m| m.rect).unwrap_or_default();
+        let f = self.capture_monitor(on)?;
+        let (at, local) = (f.at, f.local(region));
+        Ok(phase_types::words_at(at, super::ocr::ocr(f, local, lang)?))
     }
 
     fn volume(&self) -> Option<u8> {

@@ -59,8 +59,8 @@ fn lines_of(words: &[(String, (i32, i32, i32, i32), u32)]) -> Vec<Line> {
 
 /// `“Mesajlar” @(84,312)` per line, in the view's coordinates.
 fn show_lines(lines: &[Line], sp: &CoordSpace, max: usize) -> Vec<String> {
-    let ix = |x: i32| (x as f64 * sp.iw as f64 / sp.sw as f64).round() as i64;
-    let iy = |y: i32| (y as f64 * sp.ih as f64 / sp.sh as f64).round() as i64;
+    let ix = |x: i32| sp.view((x, sp.oy)).0 as i64;
+    let iy = |y: i32| sp.view((sp.ox, y)).1 as i64;
     let mut out = Vec::new();
     for (_, t, bb, n) in lines {
         let t = t.trim();
@@ -86,7 +86,7 @@ impl Engine {
     /// The front window's text by OCR, when its element list is thin, and (v1.5) the words around
     /// a small front window — the desktop's icons, the windows behind; None when there is neither.
     pub(crate) async fn ocr_brief(&self, obs: &Observation) -> Option<String> {
-        let front = obs.snap.windows.iter().find(|w| w.foreground)?;
+        let front = obs.in_front()?;
         let r = front.rect;
         let work = self.quick_work();
         let region = Self::front_rect(obs, work);
@@ -161,13 +161,14 @@ impl Engine {
     /// Blocks of the picture that differ between two moments, inside `region` (screen px; None =
     /// everywhere) — without phase's own bar and what moves by itself (v1.6).
     pub(crate) fn changed_in(&self, a: &Fingerprint, b: &Fingerprint, region: Option<Rect>) -> usize {
-        if a.w != b.w || a.h != b.h || a.w == 0 || a.h == 0 {
+        if !a.like(b) || a.w == 0 || a.h == 0 {
             return usize::MAX;
         }
-        let (sw, sh) = self.backend.screen_size();
+        // the monitor both pictures are of
+        let on = self.eye.all().into_iter().map(|m| m.rect).find(|r| (r.x, r.y) == a.at).unwrap_or_else(|| self.here());
         let hwnd = self.ui_hwnd.load(Ordering::SeqCst);
         let bar = if hwnd != 0 { self.backend.visible_rect(hwnd) } else { None }.map(|r| Rect::new(r.x - 14, r.y - 14, r.w + 28, r.h + 28));
-        let motion = self.known_motion().filter(|m| m.w == a.w && m.h == a.h);
+        let motion = self.known_motion().filter(|m| m.of(a));
         a.data
             .iter()
             .zip(&b.data)
@@ -176,7 +177,7 @@ impl Engine {
                 if x.abs_diff(**y) <= 10 || motion.as_ref().is_some_and(|m| m.area[*i]) {
                     return false;
                 }
-                let (px, py) = (((i % a.w) as i32 * 2 + 1) * sw as i32 / (2 * a.w as i32), ((i / a.w) as i32 * 2 + 1) * sh as i32 / (2 * a.h as i32));
+                let (px, py) = (on.x + ((i % a.w) as i32 * 2 + 1) * on.w / (2 * a.w as i32), on.y + ((i / a.w) as i32 * 2 + 1) * on.h / (2 * a.h as i32));
                 region.is_none_or(|r| r.contains(px, py)) && !bar.is_some_and(|r| r.contains(px, py))
             })
             .count()

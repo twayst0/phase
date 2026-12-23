@@ -5,7 +5,7 @@ use crate::tree::{Target, Tree};
 use crate::{apps, ax, clipboard, input, shell, sys, system, windows as win};
 use anyhow::{anyhow, Result};
 use phase_draw::geom::{assign_ids, select_elements};
-use phase_types::{Backend, Element, Frame, MouseButton, OcrWord, Rect, Snapshot, TypeMode, WinOp, WinSel, WindowInfo};
+use phase_types::{Backend, Element, Frame, Monitor, MouseButton, OcrWord, Rect, Snapshot, TypeMode, WinOp, WinSel, WindowInfo};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -57,33 +57,20 @@ impl MacBackend {
     }
 }
 
-impl Backend for MacBackend {
-    fn name(&self) -> &'static str {
-        "macos"
-    }
-
-    fn capture_kind(&self) -> &'static str {
-        "screencapturekit"
-    }
-
-    fn screen_size(&self) -> (u32, u32) {
-        let r = sys::screen();
-        (r.w.max(1) as u32, r.h.max(1) as u32)
-    }
-
-    fn scale_factor(&self) -> f64 {
-        sys::scale()
-    }
-
-    fn capture(&self) -> Result<Frame> {
-        self.capturer.capture()
-    }
-
-    fn snapshot(&self, max_elements: usize) -> Result<Snapshot> {
+impl MacBackend {
+    /// `several`: only what is on the display `screen` counts, else the foreground window does.
+    fn read(&self, max_elements: usize, screen: Rect, several: bool) -> Result<Snapshot> {
         let t0 = Instant::now();
-        let screen = sys::screen();
         let front = win::foreground();
-        let target = front.as_ref().map(|w| Target { pid: w.pid as i32, window: w.hwnd as u32 }).unwrap_or_default();
+        // several displays: the window in front on the one that is looked at
+        let shown = match &front {
+            Some(w) if several && w.rect.intersect(&screen).is_empty() => {
+                let area = |r: Rect| r.w as i64 * r.h as i64;
+                win::list(40).into_iter().find(|w| !w.minimized && !w.rect.is_empty() && area(w.rect.intersect(&screen)) * 2 > area(w.rect)).or_else(|| front.clone())
+            }
+            _ => front.clone(),
+        };
+        let target = shown.as_ref().map(|w| Target { pid: w.pid as i32, window: w.hwnd as u32 }).unwrap_or_default();
         // the tree is read on its worker while this thread lists the windows
         let pending = self.tree.start(Some(target));
         let windows = win::list(40);
@@ -122,9 +109,53 @@ impl Backend for MacBackend {
             focused,
             elements,
             windows,
-            screen: self.screen_size(),
+            screen: (screen.w.max(1) as u32, screen.h.max(1) as u32),
             uia_ms: t0.elapsed().as_millis() as u32,
         })
+    }
+}
+
+impl Backend for MacBackend {
+    fn name(&self) -> &'static str {
+        "macos"
+    }
+
+    fn capture_kind(&self) -> &'static str {
+        "screencapturekit"
+    }
+
+    fn screen_size(&self) -> (u32, u32) {
+        let r = sys::screen();
+        (r.w.max(1) as u32, r.h.max(1) as u32)
+    }
+
+    fn scale_factor(&self) -> f64 {
+        sys::scale()
+    }
+
+    fn capture(&self) -> Result<Frame> {
+        self.capturer.capture(None)
+    }
+
+    fn monitors(&self) -> Vec<Monitor> {
+        let mut v: Vec<Monitor> = win::displays().into_iter().map(|(rect, _)| Monitor { rect, scale: sys::scale() }).collect();
+        v.sort_by_key(|m| ((m.rect.x, m.rect.y) != (0, 0), m.rect.x, m.rect.y));
+        if v.first().is_none_or(|m| (m.rect.x, m.rect.y) != (0, 0)) {
+            v.insert(0, Monitor { rect: sys::screen(), scale: sys::scale() });
+        }
+        v
+    }
+
+    fn capture_monitor(&self, monitor: Rect) -> Result<Frame> {
+        self.capturer.capture(Some(monitor).filter(|r| (r.x, r.y) != (0, 0)))
+    }
+
+    fn snapshot(&self, max_elements: usize) -> Result<Snapshot> {
+        self.read(max_elements, sys::screen(), false)
+    }
+
+    fn snapshot_on(&self, max_elements: usize, monitor: Rect) -> Result<Snapshot> {
+        self.read(max_elements, monitor, true)
     }
 
     // ── input ──
@@ -275,7 +306,10 @@ impl Backend for MacBackend {
     }
 
     fn ocr(&self, region: Rect, lang: &str) -> Result<Vec<OcrWord>> {
-        crate::ocr::ocr(self.capture()?, region, lang)
+        let on = phase_types::monitor_at(&self.monitors(), region.center()).map(|m| m.rect).unwrap_or_default();
+        let f = self.capture_monitor(on)?;
+        let (at, local) = (f.at, f.local(region));
+        Ok(phase_types::words_at(at, crate::ocr::ocr(f, local, lang)?))
     }
 
     fn volume(&self) -> Option<u8> {

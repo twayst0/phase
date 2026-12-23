@@ -42,6 +42,7 @@ pub mod langs;
 mod tube;
 mod lead;
 mod shots;
+mod screens;
 pub mod drag;
 pub mod icons;
 pub mod cleanup;
@@ -168,6 +169,8 @@ pub struct Engine {
     me: Weak<Engine>,
     rt: tokio::runtime::Handle,
     pub(crate) backend: Arc<dyn Backend>,
+    /// … and the monitor it looks at
+    pub(crate) eye: screens::Eye,
     pub(crate) overlay: Arc<dyn Overlay>,
     watch: Arc<dyn InputWatch>,
     pub(crate) exe_path: PathBuf,
@@ -303,6 +306,7 @@ impl Engine {
         let eng = Arc::new_cyclic(|me| Engine {
             me: me.clone(),
             rt,
+            eye: screens::Eye::new(opts.backend.clone()),
             backend: opts.backend,
             overlay: opts.overlay,
             watch: opts.watch,
@@ -657,7 +661,7 @@ impl Engine {
     pub(crate) fn watch_motion(&self) {
         let gen = self.motion_gen.fetch_add(1, Ordering::SeqCst) + 1;
         let w = self.me.clone();
-        let b = self.backend.clone();
+        let b = self.eye.clone();
         self.rt.spawn_blocking(move || {
             let w2 = w.clone();
             let m = frames::watch_motion(
@@ -788,6 +792,7 @@ impl Engine {
 
     pub(crate) async fn begin(&self, task: &str) {
         self.control.reset();
+        self.eye.home();
         {
             let p = self.prefs.lock().clone();
             let mut s = self.safety.lock();

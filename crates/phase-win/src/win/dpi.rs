@@ -61,6 +61,11 @@ pub fn dpi_at(x: i32, y: i32) -> u32 {
     }
 }
 
+/// Scale factor of the monitor containing (x, y).
+pub fn scale_at(x: i32, y: i32) -> f64 {
+    dpi_at(x, y) as f64 / 96.0
+}
+
 /// Scale factor of the primary monitor (1.0 = 96 dpi).
 pub fn scale_factor() -> f64 {
     dpi_at(0, 0) as f64 / 96.0

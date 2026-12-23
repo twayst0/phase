@@ -17,6 +17,7 @@ const MAX_SAID: usize = 1400;
 
 /// Is this part of the screen dark (light letters are easier to read there)?
 pub(crate) fn is_dark(f: &phase_types::Frame, r: Rect) -> bool {
+    let r = f.local(r);
     let (w, h) = (f.width as i32, f.height as i32);
     let (mut sum, mut n) = (0u64, 0u64);
     for y in (r.y.max(0)..(r.y + r.h).min(h)).step_by(7) {
@@ -74,7 +75,7 @@ impl Engine {
                 Some(Rect::new(sx, sy, (ex - sx).max(4), (ey - sy).max(4)))
             }
             _ => {
-                let r = (26.0 * self.backend.scale_factor()) as i32;
+                let r = (26.0 * self.eye.here().scale) as i32;
                 Some(Rect::new(sx - r, sy - r * 2 / 3, 2 * r, r * 4 / 3))
             }
         }
@@ -116,7 +117,7 @@ impl Engine {
             }
             p.speak != "off" && self.ui_attached
         };
-        let scale = self.backend.scale_factor().max(0.5);
+        let scale = self.eye.here().scale.max(0.5);
         let work = self.quick_work();
         let (w, h) = (((980.0 * scale) as i32).min(work.w * 7 / 10), (172.0 * scale) as i32);
         let at = |y: i32| Rect::new(work.x + (work.w - w) / 2, y, w, h);
@@ -134,7 +135,7 @@ impl Engine {
         if near.is_some_and(|n| hits(&rect, &n)) {
             rect = at(work.y + work.h / 7);
         }
-        let b = self.backend.clone();
+        let b = self.eye.clone();
         let light = match self.screen.run(move || b.capture()).await {
             Ok(Ok(f)) => is_dark(&f, rect),
             _ => true,

@@ -644,6 +644,16 @@ impl Engine {
         }
     }
 
+    /// `monitor` of `observe`: that one is looked at until another window comes to the front.
+    async fn look_there(&self, args: &Value) -> Result<(), String> {
+        let Some(n) = arg_i64(args, "monitor") else { return Ok(()) };
+        if self.external_touch() {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+        }
+        let front = self.front_now().await.map(|w| w.hwnd);
+        self.eye.ask(usize::try_from(n - 1).map_err(|_| "monitor: 1 is the main one, 2 the next".to_string())?, front)
+    }
+
     async fn tool_highlight(&self, args: &Value) -> Vec<Value> {
         let label = arg_str(args, "label", "");
         let ms = arg_i64(args, "ms").filter(|m| *m != 0).unwrap_or(2500);
@@ -691,6 +701,9 @@ impl Engine {
         let content = match name {
             "observe" => {
                 let me = arg_i64(args, "max_elements").filter(|m| *m > 0).map(|m| m as usize);
+                if let Err(e) = self.look_there(args).await {
+                    return Some((vec![text(e)], true));
+                }
                 self.mcp_view(&arg_str(args, "mode", "hybrid"), Some(me.unwrap_or(120)), false, false).await
             }
             "act" => self.tool_act(args).await,
@@ -698,6 +711,9 @@ impl Engine {
             "answer" => self.tool_answer(args).await,
             "draw" => self.tool_draw(args).await,
             "screenshot" => {
+                if let Err(e) = self.look_there(args).await {
+                    return Some((vec![text(e)], true));
+                }
                 if self.external_touch() {
                     tokio::time::sleep(Duration::from_millis(60)).await;
                 }
@@ -740,7 +756,7 @@ impl Engine {
                             .windows
                             .iter()
                             .take(limit)
-                            .map(|w| format!("- {} ({})", w.title, w.process) + if w.minimized { " [minimized]" } else { "" })
+                            .map(|w| format!("- {} ({}){}", w.title, w.process, self.eye.elsewhere(w.rect)) + if w.minimized { " [minimized]" } else { "" })
                             .collect();
                         vec![text(format!("Active: {}\n{}", s.active_window, lines.join("\n")))]
                     }

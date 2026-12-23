@@ -45,6 +45,9 @@ jobs:
       - name: X11, the program
         if: ${{ !cancelled() }}
         run: SHOT=/tmp/bar-x11.png bash scripts/ci/x11.sh bash scripts/ci/app.sh target/debug
+      - name: X11, two monitors
+        if: ${{ !cancelled() }}
+        run: TWO=1 bash scripts/ci/x11.sh python3 scripts/ci/monitors.py target/debug/phase /tmp/two-monitors mousepad mousepad
       - name: Wayland, the parts
         if: ${{ !cancelled() }}
         run: bash scripts/ci/sway.sh ./target/debug/examples/probe
@@ -55,7 +58,9 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: pictures-linux
-          path: /tmp/*.png
+          path: |
+            /tmp/*.png
+            /tmp/two-monitors
           retention-days: 3
 
   mac:
@@ -107,11 +112,22 @@ jobs:
       - name: The program
         if: ${{ !cancelled() }}
         run: SHOT=/tmp/bar-mac.png bash scripts/ci/app.sh target/debug
+      - name: Two displays
+        if: ${{ !cancelled() }}
+        run: |
+          clang -fobjc-arc -framework Foundation -framework CoreGraphics scripts/ci/virtual-display.m -o /tmp/vd
+          /tmp/vd > /tmp/vd.txt 2>&1 &
+          sleep 5; cat /tmp/vd.txt
+          grep -q "two displays" /tmp/vd.txt || exit 1
+          touch /tmp/note.txt
+          python3 scripts/ci/monitors.py target/debug/phase /tmp/two-monitors "open -a TextEdit /tmp/note.txt" TextEdit
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: pictures-${{ matrix.os }}
-          path: /tmp/*.png
+          path: |
+            /tmp/*.png
+            /tmp/two-monitors
           retention-days: 3
 
   windows:
@@ -135,6 +151,12 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: SHOT=$PWD/pictures/bar-windows.png bash scripts/ci/app.sh target/debug
+      - name: Two monitors
+        if: ${{ !cancelled() }}
+        run: |
+          ./scripts/ci/virtual-monitor.ps1
+          python scripts/ci/monitors.py target/debug/phase.exe pictures/two-monitors notepad notepad.exe
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:

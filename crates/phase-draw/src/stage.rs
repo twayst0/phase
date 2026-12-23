@@ -854,6 +854,10 @@ impl State {
                     c.flip = (!fx && x - 8 - bw >= area.x, !fy && y - 12 - bh >= area.y);
                 }
                 let to = (x as f64, y as f64);
+                if self.edges.on {
+                    self.build_edges((x, y));
+                }
+                let c = &mut self.cursor;
                 if ms == 0 {
                     c.travel = None;
                     c.pos = to;
@@ -899,7 +903,8 @@ impl State {
                 if on != self.edges.on {
                     self.edges.on = on;
                     if on {
-                        self.build_edges();
+                        let at = if self.cursor.shown { (self.cursor.pos.0 as i32, self.cursor.pos.1 as i32) } else { self.desk.cursor_pos() };
+                        self.build_edges(at);
                         self.edges.fade = Some(Fade::new(0.0, 1.0, now, 320, false));
                     } else {
                         self.edges.fade = Some(Fade::new(1.0, 0.0, now, 380, true));
@@ -918,8 +923,9 @@ impl State {
         true
     }
 
-    fn build_edges(&mut self) {
-        let mon = self.desk.monitor_rect(0, 0);
+    /// The glow, around the monitor this point is on.
+    fn build_edges(&mut self, (x, y): (i32, i32)) {
+        let mon = self.desk.monitor_rect(x, y);
         if self.edges.built_for == Some(mon) {
             return;
         }

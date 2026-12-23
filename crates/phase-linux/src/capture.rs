@@ -1,4 +1,4 @@
-//! A picture of the primary monitor from the X server, without phase's own windows.
+//! A picture of one monitor from the X server, without phase's own windows.
 //!
 //! X11 has no way to leave a window out of a picture. So phase looks what lies under its windows:
 //! the compositor keeps the contents of every window, and the ones below are painted over the
@@ -192,15 +192,21 @@ fn uncover(x: &X, out: &mut [u8], mon: Rect) {
     }
 }
 
-pub fn capture() -> Result<Frame> {
+/// Of the primary monitor, or of the one with this rectangle.
+pub fn capture(of: Option<Rect>) -> Result<Frame> {
     let t0 = Instant::now();
     let x = x::need()?;
-    let mon = x::monitors().first().map(|m| m.0).context("no monitor")?;
+    let all = x::monitors();
+    let mon = match of {
+        None => all.first().map(|m| m.0).context("no monitor")?,
+        Some(r) => all.iter().map(|m| m.0).find(|m| x::from_x(*m) == r).context("that monitor is not there any more")?,
+    };
+    let at = x::from_x(mon);
     let mut p = get_image(x, x.root, mon)?;
     if !qa_mode() {
         uncover(x, &mut p.data, mon);
     }
-    Ok(Frame { width: mon.w as u32, height: mon.h as u32, bgra: Arc::new(p.data), capture_ms: t0.elapsed().as_millis() as u32 })
+    Ok(Frame { at: (at.x, at.y), width: mon.w as u32, height: mon.h as u32, bgra: Arc::new(p.data), capture_ms: t0.elapsed().as_millis() as u32 })
 }
 
 #[cfg(test)]

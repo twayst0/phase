@@ -85,6 +85,45 @@ pub fn screen_size() -> (u32, u32) {
     unsafe { (GetSystemMetrics(SM_CXSCREEN).max(1) as u32, GetSystemMetrics(SM_CYSCREEN).max(1) as u32) }
 }
 
+/// Every monitor of the desktop: the primary one first, the others from left to right.
+pub fn monitors() -> Vec<phase_types::Monitor> {
+    use windows_sys::Win32::Foundation::{LPARAM, RECT};
+    use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
+    unsafe extern "system" fn each(_: HMONITOR, _: HDC, r: *mut RECT, out: LPARAM) -> i32 {
+        let (r, out) = (&*r, &mut *(out as *mut Vec<Rect>));
+        out.push(Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top));
+        1
+    }
+    let mut v: Vec<Rect> = Vec::new();
+    unsafe { EnumDisplayMonitors(std::ptr::null_mut(), std::ptr::null(), Some(each), &mut v as *mut _ as LPARAM) };
+    v.retain(|r| !r.is_empty());
+    v.sort_by_key(|r| ((r.x, r.y) != (0, 0), r.x, r.y));
+    if v.first().is_none_or(|r| (r.x, r.y) != (0, 0)) {
+        let (w, h) = screen_size();
+        v.insert(0, Rect::new(0, 0, w as i32, h as i32));
+    }
+    v.into_iter().map(|rect| phase_types::Monitor { rect, scale: super::dpi::scale_at(rect.x + rect.w / 2, rect.y + rect.h / 2) }).collect()
+}
+
+/// The taskbar on this monitor (0 = it has none).
+pub fn taskbar_on(monitor: Rect) -> isize {
+    use windows_sys::Win32::UI::WindowsAndMessaging::FindWindowExW;
+    let find = |class: &str, after: HWND| unsafe { FindWindowExW(std::ptr::null_mut(), after, wide(class).as_ptr(), std::ptr::null()) };
+    let on = |w: HWND| outer_rect(w).is_some_and(|r| { let (x, y) = r.center(); monitor.contains(x, y) });
+    let main = find("Shell_TrayWnd", std::ptr::null_mut());
+    if !main.is_null() && on(main) {
+        return main as isize;
+    }
+    let mut w = std::ptr::null_mut();
+    for _ in 0..16 {
+        w = find("Shell_SecondaryTrayWnd", w);
+        if w.is_null() || on(w) {
+            break;
+        }
+    }
+    w as isize
+}
+
 pub fn title(hwnd: HWND) -> String {
     unsafe {
         let n = GetWindowTextLengthW(hwnd);
@@ -250,6 +289,12 @@ pub fn foreground() -> Option<WindowInfo> {
         }
     }
     list(1).into_iter().next()
+}
+
+/// The topmost app window that is mostly on this monitor.
+pub fn topmost_on(monitor: Rect) -> Option<WindowInfo> {
+    let area = |r: Rect| r.w as i64 * r.h as i64;
+    list(40).into_iter().find(|w| !w.minimized && !w.rect.is_empty() && area(w.rect.intersect(&monitor)) * 2 > area(w.rect))
 }
 
 /// Let the app we are about to start come to the front: become "the last input source" (a tagged

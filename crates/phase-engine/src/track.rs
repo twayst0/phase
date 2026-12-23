@@ -131,9 +131,10 @@ fn surroundings_stand(old: &Frame, new: &Frame, (x, y, w, h): (i32, i32, i32, i3
 
 /// What happened to the piece of `old` around `at` (half size `half`)?
 pub(crate) fn follow(old: &Frame, new: &Frame, at: (i32, i32), half: (i32, i32)) -> Follow {
-    if old.width != new.width || old.height != new.height {
+    if old.width != new.width || old.height != new.height || old.at != new.at {
         return Follow::Blank;
     }
+    let at = (at.0 - old.at.0, at.1 - old.at.1);
     let (fw, fh) = (old.width as i32, old.height as i32);
     let cut = |half: (i32, i32)| {
         let (hw, hh) = half;
@@ -235,7 +236,7 @@ mod tests {
             bgra[i * 4 + 1] = img.px[i * 3 + 1];
             bgra[i * 4 + 2] = img.px[i * 3];
         }
-        Frame { width: 1000, height: 600, bgra: Arc::new(bgra), capture_ms: 0 }
+        Frame { at: (0, 0), width: 1000, height: 600, bgra: Arc::new(bgra), capture_ms: 0 }
     }
 
     /// (left edge, title, selected)

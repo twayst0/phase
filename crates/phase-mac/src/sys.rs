@@ -86,6 +86,24 @@ pub(crate) fn main_bounds() -> CGRect {
     CGDisplayBounds(CGMainDisplayID())
 }
 
+/// All displays together, in points.
+pub(crate) fn all_bounds() -> CGRect {
+    let (mut l, mut t, mut r, mut b) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    for d in display_ids().into_iter().chain([CGMainDisplayID()]) {
+        let f = CGDisplayBounds(d);
+        (l, t) = (l.min(f.origin.x), t.min(f.origin.y));
+        (r, b) = (r.max(f.origin.x + f.size.width), b.max(f.origin.y + f.size.height));
+    }
+    CGRect::new(CGPoint::new(l, t), objc2_core_foundation::CGSize::new(r - l, b - t))
+}
+
+/// The displays that show something, the main one first.
+pub(crate) fn display_ids() -> Vec<u32> {
+    let (mut ids, mut n) = ([0u32; 16], 0u32);
+    let ok = unsafe { objc2_core_graphics::CGGetActiveDisplayList(16, ids.as_mut_ptr(), &mut n) } == objc2_core_graphics::CGError::Success;
+    if ok { ids[..(n as usize).min(16)].to_vec() } else { vec![CGMainDisplayID()] }
+}
+
 /// Pixels per point of the main display (2.0 on Retina), looked up once a second at most.
 pub(crate) fn scale() -> f64 {
     static AT: AtomicU64 = AtomicU64::new(0);

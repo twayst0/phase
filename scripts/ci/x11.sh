@@ -1,12 +1,20 @@
 #!/bin/bash
 # Run a command inside a small X11 desktop that nobody sees: Xvfb, xfwm4 with its compositor, a
 # panel, the accessibility bus. Usage: scripts/ci/x11.sh <command> …
+# TWO=1: with a second monitor on the left of the main one.
 set -u
 export DISPLAY=:97 XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=XFCE GTK_MODULES=gail:atk-bridge NO_AT_BRIDGE=0
 unset WAYLAND_DISPLAY
-Xvfb $DISPLAY -screen 0 1280x800x24 +extension Composite +extension RANDR >/dev/null 2>&1 &
+size=1280x800x24
+[ -n "${TWO:-}" ] && size=2560x800x24
+Xvfb $DISPLAY -screen 0 $size +extension Composite +extension RANDR >/dev/null 2>&1 &
 xvfb=$!
 for _ in $(seq 50); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.1; done
+if [ -n "${TWO:-}" ]; then
+  xrandr --setmonitor '*main' 1280/338x800/211+1280+0 screen
+  xrandr --setmonitor side 1280/338x800/211+0+0 none
+  xrandr --listmonitors
+fi
 dbus-run-session -- bash -c '
   /usr/libexec/at-spi-bus-launcher --launch-immediately >/dev/null 2>&1 &
   xsetroot -solid "#d9cfc4"

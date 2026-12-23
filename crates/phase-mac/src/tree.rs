@@ -308,7 +308,7 @@ fn read_window(r: &Reader, t: Target) -> Vec<Element> {
     let app = ax::app(t.pid);
     let win = windows::ax_window(&app, t.window).or_else(|| ax::element(&app, "AXFocusedWindow")).or_else(|| ax::element(&app, "AXMainWindow"));
     let title = win.as_ref().and_then(|w| ax::text(w, "AXTitle")).filter(|t| !t.is_empty()).unwrap_or_else(|| windows::app_name(t.pid));
-    let screen = sys::main_bounds();
+    let screen = sys::all_bounds();
     let mut roots: Vec<El> = Vec::new();
     // a context menu is a child of the app; an open menu of the bar is inside its title
     for k in ax::elements(&app, "AXChildren") {

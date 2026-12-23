@@ -77,6 +77,8 @@ fn key_alias_on(k: &str, os: Os) -> &str {
 pub enum Target {
     Id(i64),
     Pt(f64, f64),
+    /// a point in the view of that monitor (1 = the main one), whatever view came last
+    On(i64, f64, f64),
 }
 
 impl Target {
@@ -84,6 +86,7 @@ impl Target {
         match *self {
             Target::Id(i) => json!({ "id": i }),
             Target::Pt(x, y) => json!({ "x": x, "y": y }),
+            Target::On(m, x, y) => json!({ "x": x, "y": y, "monitor": m }),
         }
     }
 }
@@ -124,6 +127,8 @@ pub struct Action {
     pub pid: u32,
     /// window move/resize (screenshot pixels; w/h ≤ 0 keep the size).
     pub rect: Option<(f64, f64, f64, f64)>,
+    /// window move/resize: x,y are of this monitor (1 = the main one); without x,y it goes there.
+    pub monitor: Option<i64>,
     /// drag (v1.4): where to pause on the way (a taskbar button that brings its window up).
     pub via: Option<Target>,
     /// drag: "" = on the target, "before" / "after" = next to it (reordering).
@@ -167,6 +172,7 @@ impl Action {
             op: "",
             pid: 0,
             rect: None,
+            monitor: None,
             via: None,
             drop: "",
             exact: false,
@@ -258,6 +264,9 @@ impl Action {
                 if let Some((x, y, w, h)) = self.rect {
                     m.insert("rect".into(), json!([x, y, w, h]));
                 }
+                if let Some(n) = self.monitor {
+                    m.insert("monitor".into(), json!(n));
+                }
             }
             "focus" => {
                 m.insert("window".into(), json!(self.window));
@@ -297,7 +306,19 @@ fn first<'a>(raw: &'a Map<String, Value>, keys: &[&str]) -> Option<&'a Value> {
     None
 }
 
+/// `monitor` / `to_monitor` … of an action (the end of a drag: its own, else the start's).
+fn monitor(raw: &Map<String, Value>, p: &str) -> Option<i64> {
+    [format!("{p}monitor"), format!("{p}screen"), "monitor".to_string()].iter().find_map(|k| int(raw.get(k))).filter(|n| (1..=16).contains(n))
+}
+
 fn target(raw: &Map<String, Value>, p: &str) -> Option<Target> {
+    match (place(raw, p)?, monitor(raw, p)) {
+        (Target::Pt(x, y), Some(n)) => Some(Target::On(n, x, y)),
+        (t, _) => Some(t),
+    }
+}
+
+fn place(raw: &Map<String, Value>, p: &str) -> Option<Target> {
     for k in ["id", "element", "element_id", "ref", "index", "mark", "som"] {
         let key = format!("{p}{k}");
         if let Some(v) = raw.get(&key) {
@@ -689,8 +710,9 @@ pub fn normalize_action_on(raw: &Value, os: Os) -> Result<Action, String> {
                 let y = num(raw.get("y")).unwrap_or(f64::NAN);
                 let w = num(first(raw, &["w"]).or_else(|| raw.get("width"))).unwrap_or(0.0);
                 let h = num(first(raw, &["h"]).or_else(|| raw.get("height"))).unwrap_or(0.0);
-                if a.op == "move" && (x.is_nan() || y.is_nan()) {
-                    return Err("window move needs x,y".into());
+                a.monitor = monitor(raw, "").or_else(|| monitor(raw, "to_"));
+                if a.op == "move" && (x.is_nan() || y.is_nan()) && a.monitor.is_none() {
+                    return Err("window move needs x,y or monitor".into());
                 }
                 if a.op == "resize" && (w <= 0.0 || h <= 0.0) {
                     return Err("window resize needs w,h".into());
@@ -789,6 +811,7 @@ fn where_(a: &Action) -> String {
     match a.target {
         Some(Target::Id(i)) => format!("#{i}"),
         Some(Target::Pt(x, y)) => format!("({},{})", crate::util::py_round(x), crate::util::py_round(y)),
+        Some(Target::On(n, x, y)) => format!("({},{}) on monitor {n}", crate::util::py_round(x), crate::util::py_round(y)),
         None => String::new(),
     }
 }
@@ -820,6 +843,7 @@ pub fn describe(a: &Action) -> String {
             let to = match a.to {
                 Some(Target::Id(i)) => format!("#{i}"),
                 Some(Target::Pt(x, y)) => format!("({},{})", crate::util::py_round(x), crate::util::py_round(y)),
+                Some(Target::On(n, x, y)) => format!("({},{}) on monitor {n}", crate::util::py_round(x), crate::util::py_round(y)),
                 None => String::new(),
             };
             format!("Drag {w} → {to}")
@@ -845,7 +869,10 @@ pub fn describe(a: &Action) -> String {
         "clipboard" => if a.op == "set" { "Set clipboard".into() } else { "Read clipboard".into() },
         "window" => {
             let who = if !a.window.is_empty() { a.window.clone() } else if a.pid > 0 { format!("pid {}", a.pid) } else { "active window".into() };
-            format!("Window {}: {who}", a.op)
+            match a.monitor {
+                Some(n) => format!("Window {} to monitor {n}: {who}", a.op),
+                None => format!("Window {}: {who}", a.op),
+            }
         }
         "highlight" => format!("Highlight {w} {}", a.label).trim().to_string(),
         "done" => "Done".into(),
