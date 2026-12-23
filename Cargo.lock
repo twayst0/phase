@@ -2706,7 +2706,7 @@ dependencies = [
 
 [[package]]
 name = "phase-app"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2738,7 +2738,7 @@ dependencies = [
 
 [[package]]
 name = "phase-draw"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "fontdue",
@@ -2750,7 +2750,7 @@ dependencies = [
 
 [[package]]
 name = "phase-engine"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2768,7 +2768,7 @@ dependencies = [
 
 [[package]]
 name = "phase-linux"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2795,7 +2795,7 @@ dependencies = [
 
 [[package]]
 name = "phase-mac"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "block2",
@@ -2821,7 +2821,7 @@ dependencies = [
 
 [[package]]
 name = "phase-types"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -2830,7 +2830,7 @@ dependencies = [
 
 [[package]]
 name = "phase-win"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "log",

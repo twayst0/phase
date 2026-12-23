@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## phase 1.2
 
-- **Linux and macOS.** The same phase: the bar, speech, its own cursor, the agents and the MCP server. New, tried by automatic tests on real desktops; what differs is in [docs/INSTALL.md](docs/INSTALL.md#linux).
+- **Linux and macOS.** The same phase: the bar, speech, its own cursor, the agents and the MCP server. New, and so far tried by automatic tests on real desktops, not by many people. What differs, and what was not tried yet: [docs/INSTALL.md](docs/INSTALL.md#linux).
+- **The window that listens stays hidden** on slow PCs, too. When Chrome took more than eight seconds to start, a small window named "phase-stt" could stay on the screen.
 
 ## phase 1.1
 

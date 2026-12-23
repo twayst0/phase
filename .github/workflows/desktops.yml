@@ -1,14 +1,16 @@
-name: Linux and macOS
+name: Real desktops
+
+# Starts phase on real desktops (X11, Wayland, macOS, Windows), clicks, types and takes pictures.
+# Takes half an hour, so it runs when somebody asks for it: Actions → Real desktops → Run workflow.
 
 on:
-  push:
-    branches: [linux-macos]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: port-${{ github.ref }}
+  group: desktops-${{ github.ref }}
   cancel-in-progress: true
 
 env:
