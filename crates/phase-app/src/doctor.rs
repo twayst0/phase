@@ -58,7 +58,9 @@ pub fn run(fake: bool) -> i32 {
             line(Some(true), "Screen", format!("{w}×{h} @ {:.0}%", b.scale_factor() * 100.0));
             let mut times = Vec::new();
             let mut err = None;
-            for _ in 0..5 {
+            // macOS gives its pictures to one phase at a time; the running one has them
+            let taken = cfg!(target_os = "macos") && !fake && crate::state::read_alive().is_some();
+            for _ in 0..if taken { 0 } else { 5 } {
                 let t = Instant::now();
                 match b.capture() {
                     Ok(_) => times.push(t.elapsed().as_secs_f64() * 1000.0),
@@ -70,6 +72,7 @@ pub fn run(fake: bool) -> i32 {
                     failures += 1;
                     line(Some(false), "Capture", e)
                 }
+                _ if taken => line(None, "Capture", "in use by the running phase; quit it to test it here"),
                 _ => line(Some(true), "Capture", format!("{} · median {:.1} ms", b.capture_kind(), median(times))),
             }
             let t = Instant::now();

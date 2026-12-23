@@ -296,6 +296,9 @@ mod probe {
             Err(e) => return say(false, what, format!("no picture after: {e:#}")),
         };
         let there = changed(&before, &after, r);
+        if qa {
+            let _ = std::process::Command::new("screencapture").args(["-x", "/tmp/probe-cursor.png"]).status();
+        }
         o.set_working(false);
         o.hide_cursor();
         nap(300);
