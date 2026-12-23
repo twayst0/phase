@@ -238,6 +238,10 @@ Tests, cross-compiling from Linux and the layout of the repository: [CONTRIBUTIN
 
 Good first contributions: phrases in your language, a skill that works for you, an app phase stumbles over. Bugs are easiest to fix with the exact sentence you said and the output of `phase-cli doctor`. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest; coding agents start with [AGENTS.md](AGENTS.md).
 
+## Contact
+
+Questions, ideas, or just want to say hello: **hello.tways@gmail.com**. For bugs, an [issue](https://github.com/twayst0/phase/issues) is quicker; for security problems, see [SECURITY.md](SECURITY.md).
+
 ## Licence
 
 [MIT](LICENSE), © 2026 twayst0. Use it, change it, share it; keep the copyright and licence notice. phase is not made or endorsed by Anthropic, Google, OpenAI, Microsoft or the makers of the apps it works in; their names belong to them.

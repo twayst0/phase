@@ -238,6 +238,10 @@ Testler, Linux'tan derleme ve klasör düzeni: [CONTRIBUTING.md](CONTRIBUTING.md
 
 Başlamak için iyi işler: eksik kalan söyleyişler, işine yarayan bir beceri, phase'in takıldığı bir uygulama. Hataları düzeltmenin en kolay yolu, söylediğin cümlenin aynısı ve `phase-cli doctor` çıktısı. Kayıt açarken Türkçe yazabilirsin.
 
+## İletişim
+
+Soru, fikir ya da sadece bir selam için: **hello.tways@gmail.com**. Hatalar için [GitHub'da kayıt açmak](https://github.com/twayst0/phase/issues) daha hızlı; güvenlik sorunları için [SECURITY.md](SECURITY.md) dosyasına bak.
+
 ## Lisans
 
 [MIT](LICENSE), © 2026 twayst0. Kullan, değiştir, paylaş; telif ve lisans notunu koru. phase; Anthropic, Google, OpenAI, Microsoft ya da içinde çalıştığı uygulamaların yapımcıları tarafından yapılmadı ve onaylanmadı. Adlar sahiplerinindir.
