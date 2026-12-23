@@ -110,8 +110,7 @@ impl Backend for LinuxBackend {
         let mut f = seat().frame()?;
         if !capture::qa_mode() {
             // the bar is in the picture and cannot be left out; what lies below it is not known
-            let own = bar_place();
-            if let Some(r) = own {
+            if let Some(r) = bar_place().filter(|_| !crate::bar::shown_in_pictures()) {
                 let px = Arc::make_mut(&mut f.bgra);
                 let c = capture::around(px, f.width as i32, f.height as i32, r);
                 capture::fill(px, f.width as i32, f.height as i32, r, c);

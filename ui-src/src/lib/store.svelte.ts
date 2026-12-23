@@ -1,7 +1,7 @@
 // The one store: every piece of UI state lives here and changes only through the methods below.
 // The run lifecycle is an explicit state machine (RUN_NEXT); the mic has its own (MIC_NEXT).
 
-import { actLabel, codeText, t, type Key, type Lang } from './i18n';
+import { setSystem, actLabel, codeText, t, type Key, type Lang } from './i18n';
 import { host } from './host';
 import { called, learned } from './wake';
 import { sentences, speakable, withoutEcho } from './speak';
@@ -364,6 +364,8 @@ class Store {
   conn = $state<Conn>(TEST ? 'online' : 'connecting');
   lang = $state<Lang>((store('lang') as Lang) || (navigator.language?.startsWith('tr') ? 'tr' : 'en'));
   version = $state('');
+  /** "windows" | "linux" | "macos" */
+  os = 'windows';
   /** "1" for 1.0.0, "1.1" for 1.1.0 */
   get versionShown(): string { return (this.version || '1').replace(/(?:\.0)+$/, ''); }
   settings = $state<Record<string, any>>({});
@@ -654,6 +656,8 @@ class Store {
 
   private onHello(h: Ev): void {
     this.version = h.version || this.version;
+    this.os = String(h.os || 'windows');
+    setSystem(this.os);
     this.settings = { ...(h.settings || {}) };
     this.connectors = (h.connectors || []).map((c: Ev) => ({
       id: c.id, label: c.label, available: !!c.available, detail: c.detail || '', model: c.model || '', kind: c.kind || '', path: c.path || '',
@@ -1610,7 +1614,7 @@ class Store {
     if (this.said && (this.speaking || performance.now() < this.saidUntil)) this.saidUntil = performance.now() + 2500;
     if (this.sayId) {
       this.sayId++;
-      if (this.speakHow === 'natural') this.send({ type: 'tts_stop' });
+      if (this.speakHow === 'natural' || this.os !== 'windows') this.send({ type: 'tts_stop' });
       try { window.speechSynthesis?.cancel(); } catch { /* */ }
       if (this.speaking) this.send({ type: 'say_event', state: 'quiet' });
     }
@@ -1628,6 +1632,7 @@ class Store {
     if (ev.id !== undefined && ev.id !== null && Number(ev.id) !== this.sayId) return;
     if (st === 'start') { clearTimeout(this.sayTimer); this.speaking = true; this.voiceName = String(ev.voice || this.voiceName); this.voiceNote = ''; }
     else if (st === 'end') { if (this.speaking) this.sayDone(); }
+    else if (st === 'unavailable' && ev.reason === 'no_local') { this.voiceNote = 'none'; this.said = ''; this.send({ type: 'say_event', state: 'start' }); }
     else if ((st === 'error' || st === 'unavailable') && ev.id !== undefined && ev.id !== null) {
       clearTimeout(this.sayTimer);
       this.sayHere(this.said, this.sayId, true);
@@ -1646,6 +1651,8 @@ class Store {
     const tag = this.sttLang().toLowerCase();
     const of = list.filter(v => base(v.lang.replace('_', '-')) === base(tag)).sort((a, b) => Number(b.lang.toLowerCase() === tag) - Number(a.lang.toLowerCase() === tag));
     const v = of.find(x => /natural/i.test(x.name)) || of.find(x => x.localService) || of[0];
+    // the page itself has no voice on Linux: phase speaks with the system's, if there is one
+    if (!v && this.os !== 'windows' && t) { this.voiceNote = instead ? 'fallback' : ''; this.send({ type: 'tts_say', local: true, id, text: t, lang: this.sttLang() }); return; }
     if (!v) { this.voiceNote = 'none'; this.said = ''; this.send({ type: 'say_event', state: 'start' }); return; }
     this.voiceName = v.name.replace(/^Microsoft /, '').replace(/ - .*$/, '');
     this.voiceNote = instead ? 'fallback' : '';

@@ -7,12 +7,15 @@ description = "phase: macOS platform layer (ScreenCaptureKit, Accessibility, CGE
 
 [dependencies]
 phase-types.workspace = true
+
+[dev-dependencies]
+phase-draw.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
 phase-draw.workspace = true
 anyhow.workspace = true
 log.workspace = true
 parking_lot.workspace = true
-
-[target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
 block2 = "0.6"
 dispatch2 = "0.3"

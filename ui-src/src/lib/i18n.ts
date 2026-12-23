@@ -492,8 +492,46 @@ const tr: Dict = {
 export type Key = keyof Dict;
 const dicts: Record<Lang, Dict> = { en, tr };
 
+/** What reads differently on Linux and macOS; everything else is the same everywhere. */
+type Words = Partial<Record<Key, string>>;
+const elsewhere: Record<string, Record<Lang, Words>> = {
+  linux: {
+    en: {
+      sp_note_local: 'Speaks with this computer’s own voice; nothing leaves it. Say “be quiet” or just start talking to interrupt.',
+      sp_none: 'This computer has no voice of its own. The package espeak-ng has one.',
+      s_startup: 'Open phase when I sign in',
+      voice_mic_denied: 'Microphone blocked. Allow it in the sound or privacy settings of your desktop.',
+    },
+    tr: {
+      sp_note_local: 'Bu bilgisayarın kendi sesiyle konuşur, hiçbir şey dışarı gitmez. Kesmek için “sus” de ya da konuşmaya başla.',
+      sp_none: 'Bu bilgisayarda ses yok. espeak-ng paketi bir tane getirir.',
+      s_startup: 'Oturum açınca phase de açılsın',
+      voice_mic_denied: 'Mikrofon engelli. Masaüstünün ses ya da gizlilik ayarlarından izin ver.',
+    },
+  },
+  macos: {
+    en: {
+      sp_note_local: 'Speaks with this Mac’s own voice; nothing leaves it. Say “be quiet” or just start talking to interrupt.',
+      sp_none: 'This Mac has no voice for this language. Add one: System Settings → Accessibility → Spoken Content → System Voice.',
+      s_startup: 'Open phase when I log in',
+      shot_copied: 'Saved and copied — paste it with Cmd+V',
+      voice_mic_denied: 'Microphone blocked. Allow phase in System Settings → Privacy & Security → Microphone.',
+    },
+    tr: {
+      sp_note_local: 'Mac’in kendi sesiyle konuşur, hiçbir şey dışarı gitmez. Kesmek için “sus” de ya da konuşmaya başla.',
+      sp_none: 'Bu Mac’te bu dil için ses yok. Ekle: Sistem Ayarları → Erişilebilirlik → Seslendirilen İçerik → Sistem Sesi.',
+      s_startup: 'Oturum açınca phase de açılsın',
+      shot_copied: 'Kaydedildi ve kopyalandı, Cmd+V ile yapıştır',
+      voice_mic_denied: 'Mikrofon engelli. Sistem Ayarları → Gizlilik ve Güvenlik → Mikrofon’dan phase’e izin ver.',
+    },
+  },
+};
+let here: Record<Lang, Words> | undefined;
+/** "windows" | "linux" | "macos", as the engine says it. */
+export function setSystem(os: string): void { here = elsewhere[os]; }
+
 export function t(lang: Lang, key: Key, vars?: Record<string, string | number>): string {
-  let s: string = dicts[lang]?.[key] ?? en[key] ?? key;
+  let s: string = here?.[lang]?.[key] ?? dicts[lang]?.[key] ?? en[key] ?? key;
   if (vars) for (const [k, v] of Object.entries(vars)) s = s.replace(`{${k}}`, String(v));
   return s;
 }

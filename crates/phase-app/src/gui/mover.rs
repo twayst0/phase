@@ -2,7 +2,7 @@
 //!
 //! 1.3 used Windows' built-in move loop (`WM_NCLBUTTONDOWN`). That loop starts one IPC trip after
 //! the button went down — released meanwhile, the bar stuck to the mouse — and blocks the event
-//! loop while it runs. Here a thread follows the pointer once per composed frame (`DwmFlush`),
+//! loop while it runs. Here a thread follows the pointer once per composed frame (`next_frame`),
 //! only while the button really is down; Esc puts the bar back where it was.
 
 use super::win;
@@ -143,7 +143,7 @@ impl Mover {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT};

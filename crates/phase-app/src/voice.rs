@@ -1,9 +1,9 @@
 //! Local speech-to-text with whisper.cpp (no cloud, works for Turkish).
 //!
 //! * First use: the UI shows a "one-time ~190 MB download" card; `voice_install` downloads the
-//!   official whisper.cpp Windows x64 build (pinned release, SHA-256 checked) and the
+//!   official whisper.cpp build for this system (pinned release, SHA-256 checked) and the
 //!   `ggml-small-q5_1.bin` multilingual model (SHA-256 checked) into `%LOCALAPPDATA%\phase\voice`
-//!   with Windows' own `curl.exe` and `tar.exe`, emitting `voice_state` progress events.
+//!   with the system's own `curl` and `tar`, emitting `voice_state` progress events.
 //! * `whisper-server.exe` then runs on `127.0.0.1:<random port>`, kept warm (stopped after 10 min
 //!   idle), inside a Job Object so it dies with phase.
 //! * The page records 16 kHz mono WAV and POSTs it to `/voice?t=<ui token>`; we forward it to
@@ -20,14 +20,25 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-/// whisper.cpp Windows x64 CPU build. Pinned (the latest tag may ship without binaries); the
-/// second URL is a fallback build of the same project (size/contents checked, no fixed hash).
-pub const ENGINE_URLS: [&str; 2] = [
-    "https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-x64.zip",
-    "https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-x64.zip",
+/// whisper.cpp's own CPU build for this system: (address, size, SHA-256; "" = size and contents are
+/// checked, no fixed hash). Pinned (the latest tag may ship without binaries); a second one is the
+/// fallback. macOS: the project offers none; Homebrew's is used (`brew install whisper-cpp`).
+#[cfg(windows)]
+pub const ENGINES: &[(&str, u64, &str)] = &[
+    ("https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-x64.zip", 8_194_445, "49dcc16de826f20bd53d44f947a1ae49dfa81f86cad67a64d80820cb192d674a"),
+    ("https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-x64.zip", 8_194_445, ""),
 ];
-pub const ENGINE_SHA256: &str = "49dcc16de826f20bd53d44f947a1ae49dfa81f86cad67a64d80820cb192d674a";
-pub const ENGINE_SIZE: u64 = 8_194_445;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub const ENGINES: &[(&str, u64, &str)] =
+    &[("https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-ubuntu-x64.tar.gz", 10_364_195, "a72becf15d7917f990f6313867a52638b82b7f9ef237fb0c980dac56a135781c")];
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+pub const ENGINES: &[(&str, u64, &str)] =
+    &[("https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-ubuntu-arm64.tar.gz", 4_608_377, "6b95ebfc60447df48e70ef00a73bdc3f41679ed2d01ef465827206a2ff325149")];
+#[cfg(not(any(windows, all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))))]
+pub const ENGINES: &[(&str, u64, &str)] = &[];
+
+/// What there is to download besides the model.
+pub const ENGINE_SIZE: u64 = if ENGINES.is_empty() { 0 } else { ENGINES[0].1 };
 /// Multilingual "small" model, 5-bit quantized: good Turkish at ~190 MB and real-time on a CPU.
 /// (base is too weak for Turkish; medium-q5 is 540 MB and 3× slower.)
 pub const MODEL_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin";
@@ -94,7 +105,18 @@ pub fn get() -> Arc<Voice> {
 }
 
 pub fn engine_exe(dir: &Path) -> PathBuf {
-    dir.join("bin").join("Release").join(if cfg!(windows) { "whisper-server.exe" } else { "whisper-server" })
+    let bin = dir.join("bin");
+    if cfg!(windows) {
+        return bin.join("Release").join("whisper-server.exe");
+    }
+    // Homebrew's, or one the user has built
+    let own = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].iter().map(|d| Path::new(d).join("whisper-server")).find(|p| p.is_file());
+    // the archives keep it in a folder of their own
+    let ours = std::iter::once(bin.clone())
+        .chain(std::fs::read_dir(&bin).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()))
+        .map(|d| d.join("whisper-server"))
+        .find(|p| p.is_file());
+    ours.or(own).unwrap_or_else(|| bin.join("whisper-server"))
 }
 
 impl Voice {
@@ -197,7 +219,9 @@ impl Voice {
                     let msg = format!("{e:#}");
                     let code = if me.cancel.load(Ordering::SeqCst) {
                         "cancelled"
-                    } else if msg.contains("curl.exe") && msg.contains("not found") {
+                    } else if msg.contains("engine_missing") {
+                        "engine_missing"
+                    } else if msg.contains("curl") && (msg.contains("not found") || msg.contains("cannot start")) {
                         "curl_missing"
                     } else if msg.contains("checksum") {
                         "checksum"
@@ -218,10 +242,14 @@ impl Voice {
         let total = ENGINE_SIZE + MODEL_SIZE;
         // 1. whisper.cpp
         if !engine_exe(&self.dir).is_file() {
-            let zip = self.dir.join("dl").join("whisper-bin-x64.zip");
+            if ENGINES.is_empty() {
+                bail!("engine_missing: whisper-server is not installed (brew install whisper-cpp)");
+            }
+            let mut zip = PathBuf::new();
             let mut last_err = None;
-            for (i, url) in ENGINE_URLS.iter().enumerate() {
-                match self.fetch(url, &zip, ENGINE_SIZE, if i == 0 { Some(ENGINE_SHA256) } else { None }, "engine", 0, total) {
+            for (url, size, sha) in ENGINES {
+                zip = self.dir.join("dl").join(url.rsplit('/').next().unwrap_or("engine"));
+                match self.fetch(url, &zip, *size, Some(*sha).filter(|s| !s.is_empty()), "engine", 0, total) {
                     Ok(()) => {
                         last_err = None;
                         break;
@@ -241,9 +269,9 @@ impl Voice {
             let bin = self.dir.join("bin");
             let _ = std::fs::remove_dir_all(&bin);
             std::fs::create_dir_all(&bin)?;
-            extract_zip(&zip, &bin)?;
+            unpack(&zip, &bin)?;
             if !engine_exe(&self.dir).is_file() {
-                bail!("the whisper.cpp archive has no Release\\whisper-server.exe");
+                bail!("the whisper.cpp archive has no whisper-server");
             }
             let _ = std::fs::remove_file(&zip);
         }
@@ -256,13 +284,13 @@ impl Voice {
         }
         let _ = std::fs::write(
             self.dir.join("installed.json"),
-            serde_json::to_string_pretty(&json!({"engine": ENGINE_URLS[0], "model": MODEL_FILE, "model_sha256": MODEL_SHA256}))?,
+            serde_json::to_string_pretty(&json!({"engine": ENGINES.first().map(|e| e.0), "model": MODEL_FILE, "model_sha256": MODEL_SHA256}))?,
         );
         let _ = std::fs::remove_dir_all(self.dir.join("dl"));
         Ok(())
     }
 
-    /// Download `url` to `out` with curl.exe (resuming a `.part`), reporting progress; verify the
+    /// Download `url` to `out` with the system's curl (resuming a `.part`), reporting progress; verify the
     /// size (exact when `sha` is given) and the SHA-256.
     #[allow(clippy::too_many_arguments)]
     fn fetch(&self, url: &str, out: &Path, size: u64, sha: Option<&str>, stage: &'static str, base: u64, total: u64) -> Result<()> {
@@ -295,7 +323,7 @@ impl Voice {
                         if let Some(mut e) = child.stderr.take() {
                             let _ = e.read_to_string(&mut err);
                         }
-                        bail!("curl.exe failed ({st}) for {url}: {}", err.trim());
+                        bail!("curl failed ({st}) for {url}: {}", err.trim());
                     }
                     break;
                 }
@@ -354,7 +382,7 @@ impl Voice {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         no_window(&mut cmd);
-        let child = cmd.spawn().with_context(|| format!("cannot start {}", exe.display()))?;
+        let child = crate::stt::spawn(cmd).with_context(|| format!("cannot start {}", exe.display()))?;
         #[cfg(windows)]
         let job = Job::assign(&child);
         let mut srv = Server {
@@ -446,21 +474,14 @@ fn system_tool(name: &str) -> Result<PathBuf> {
     Ok(PathBuf::from(name))
 }
 
-fn extract_zip(zip: &Path, dir: &Path) -> Result<()> {
-    let mut cmd = if cfg!(windows) {
-        let mut c = Command::new(system_tool("tar")?);
-        c.arg("-xf").arg(zip).arg("-C").arg(dir);
-        c
-    } else {
-        let mut c = Command::new("unzip");
-        c.arg("-o").arg("-q").arg(zip).arg("-d").arg(dir);
-        c
-    };
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+/// Every system's `tar` reads its own archives (Windows' reads .zip, too).
+fn unpack(archive: &Path, dir: &Path) -> Result<()> {
+    let mut cmd = Command::new(system_tool("tar")?);
+    cmd.arg("-xf").arg(archive).arg("-C").arg(dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     no_window(&mut cmd);
-    let out = cmd.output().context("cannot run tar.exe")?;
+    let out = cmd.output().context("cannot run tar")?;
     if !out.status.success() {
-        bail!("tar.exe could not extract {}: {}", zip.display(), String::from_utf8_lossy(&out.stderr).trim());
+        bail!("tar could not extract {}: {}", archive.display(), String::from_utf8_lossy(&out.stderr).trim());
     }
     Ok(())
 }
@@ -834,7 +855,7 @@ mod tests {
         assert!(!v.is_installed());
         let j = State::Downloading { stage: "model", got: 50, total: 200 }.to_json();
         assert_eq!((j["state"].as_str(), j["pct"].as_f64()), (Some("downloading"), Some(25.0)));
-        assert_eq!(State::Missing.to_json()["size_mb"], 198.0);
+        assert_eq!(State::Missing.to_json()["size_mb"], ((MODEL_SIZE + ENGINE_SIZE) as f64 / 1e6).round());
         let _ = std::fs::remove_dir_all(d);
         let f = std::env::temp_dir().join(format!("phase-sha-{}", std::process::id()));
         std::fs::write(&f, b"abc").unwrap();

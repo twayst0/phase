@@ -11,8 +11,8 @@ fn env_abs(var: &str) -> Option<PathBuf> {
     std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_absolute())
 }
 
-fn home() -> PathBuf {
-    env_abs("USERPROFILE")
+pub fn home() -> PathBuf {
+    env_abs(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .or_else(|| env_abs("HOME"))
         .unwrap_or_else(std::env::temp_dir)
 }
@@ -24,6 +24,8 @@ pub fn data_dir() -> PathBuf {
     }
     if cfg!(windows) {
         env_abs("APPDATA").unwrap_or_else(home).join("phase")
+    } else if cfg!(target_os = "macos") {
+        home().join("Library/Application Support/phase")
     } else {
         env_abs("XDG_CONFIG_HOME")
             .unwrap_or_else(|| home().join(".config"))
@@ -38,6 +40,8 @@ pub fn local_dir() -> PathBuf {
     }
     if cfg!(windows) {
         env_abs("LOCALAPPDATA").unwrap_or_else(home).join("phase")
+    } else if cfg!(target_os = "macos") {
+        home().join("Library/Caches/phase")
     } else {
         env_abs("XDG_STATE_HOME")
             .unwrap_or_else(|| home().join(".local").join("state"))
@@ -46,6 +50,9 @@ pub fn local_dir() -> PathBuf {
 }
 
 pub fn logs_dir() -> PathBuf {
+    if cfg!(target_os = "macos") && env_abs("PHASE_HOME").is_none() {
+        return home().join("Library/Logs/phase");
+    }
     local_dir().join("logs")
 }
 

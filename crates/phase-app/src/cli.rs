@@ -30,6 +30,7 @@ pub struct Cli {
 
 impl Cli {
     /// Commands that print to a terminal (attach to the parent console on Windows).
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn is_console(&self) -> bool {
         !matches!(self.cmd, Cmd::App { .. } | Cmd::Mcp { .. })
     }
@@ -65,6 +66,17 @@ OPTIONS
   --standalone                      (mcp) do not use or start the app; run the engine in-process
   --version
 ";
+
+/// The help with this system's names in it.
+pub fn help() -> String {
+    if cfg!(windows) {
+        return HELP.into();
+    }
+    let (os, extra) = if cfg!(target_os = "macos") { ("macOS", "") } else { ("Linux", "") };
+    let h = HELP.split("QA (use").next().unwrap_or(HELP);
+    let opts = HELP.split("OPTIONS").nth(1).unwrap_or("");
+    format!("{h}OPTIONS{opts}{extra}").replace("agent for Windows", &format!("agent for {os}")).replace("phase.exe", "phase").replace("what Windows runs", "what the system runs").replace("UI Automation, WebView2", "accessibility, web page")
+}
 
 fn need_value(args: &[String], i: &mut usize, flag: &str) -> Result<String, String> {
     *i += 1;

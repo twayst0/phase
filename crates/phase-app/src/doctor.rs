@@ -42,8 +42,13 @@ pub fn run(fake: bool) -> i32 {
     #[cfg(not(all(windows, feature = "real")))]
     let made: Made =
         crate::platform::make(fake, false, false).map(|p| (p.backend, Box::new(String::new) as Box<dyn Fn() -> String>));
+    let screen_text = if cfg!(windows) { "UI Automation" } else { "Accessibility" };
     match made {
         Ok((b, uia_error)) => {
+            for m in b.missing() {
+                failures += 1;
+                line(Some(false), "Needed", m);
+            }
             let (w, h) = b.screen_size();
             line(Some(true), "Screen", format!("{w}×{h} @ {:.0}%", b.scale_factor() * 100.0));
             let mut times = Vec::new();
@@ -66,7 +71,7 @@ pub fn run(fake: bool) -> i32 {
             match b.snapshot(200) {
                 Ok(s) => line(
                     Some(true),
-                    "UI Automation",
+                    screen_text,
                     format!(
                         "{} elements, {} windows in {} ms · active: {}",
                         s.elements.len(),
@@ -77,7 +82,7 @@ pub fn run(fake: bool) -> i32 {
                 ),
                 Err(e) => {
                     failures += 1;
-                    line(Some(false), "UI Automation", format!("{e:#}"))
+                    line(Some(false), screen_text, format!("{e:#}"))
                 }
             }
             let note = uia_error();
@@ -88,6 +93,18 @@ pub fn run(fake: bool) -> i32 {
         Err(e) => {
             failures += 1;
             line(Some(false), "Desktop control", format!("{e:#}"));
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        match wry::webview_version() {
+            Ok(v) => line(Some(true), "Web page", format!("WebKit {v}")),
+            Err(e) => line(None, "Web page", format!("WebKit: {e}")),
+        }
+        match crate::stt::find_browser() {
+            Some((p, n)) => line(Some(true), "Listening", format!("{n} ({})", p.display())),
+            None => line(None, "Listening", "neither Chrome nor Edge: only the offline model can listen"),
         }
     }
 
@@ -104,8 +121,8 @@ pub fn run(fake: bool) -> i32 {
         if !wv.exists() {
             line(None, "WebView2Loader", format!("{} missing (needed by the GNU build)", wv.display()));
         }
-        line(None, "Hotkey", crate::gui::hotkey_report());
     }
+    line(None, "Hotkey", crate::gui::hotkey_report());
 
     match crate::state::read_alive() {
         Some((info, _)) => line(
@@ -126,7 +143,7 @@ pub fn run(fake: bool) -> i32 {
         Some(!configured.is_empty()),
         "MCP clients",
         if configured.is_empty() {
-            "none configured — phase.exe connect antigravity --write".to_string()
+            format!("none configured — {} connect antigravity --write", if cfg!(windows) { "phase.exe" } else { "phase" })
         } else {
             format!("configured in {}", configured.join(", "))
         },

@@ -3,7 +3,7 @@ name = "phase-app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "phase.exe — window, tray, hotkey, local server, CLI and MCP pipe"
+description = "phase — window, tray, hotkey, local server, CLI and MCP pipe"
 build = "build.rs"
 
 [[bin]]
@@ -34,13 +34,16 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 getrandom = "0.3"
 sha2 = "0.11"
 
-[target.'cfg(windows)'.dependencies]
-phase-win = { workspace = true, optional = true }
-tao = { version = "0.38", default-features = false, features = ["rwh_06"] }
-wry = { version = "0.58", default-features = false, features = ["os-webview"] }
-tray-icon = { version = "0.28", default-features = false }
+# the bar: window, web page, tray, shortcuts
+tao = { version = "0.38", default-features = false, features = ["rwh_06", "x11"] }
+wry = { version = "0.58", default-features = false, features = ["os-webview", "x11"] }
+# ksni: a tray icon over D-Bus, without a library that may be missing
+tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
 global-hotkey = "0.11"
 png = "0.18"
+
+[target.'cfg(windows)'.dependencies]
+phase-win = { workspace = true, optional = true }
 windows-version = "0.1"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
@@ -59,12 +62,16 @@ windows-sys = { version = "0.61", features = [
 
 [target.'cfg(target_os = "linux")'.dependencies]
 phase-linux = { workspace = true, optional = true }
+gtk = "0.19"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 phase-mac = { workspace = true, optional = true }
 
 [build-dependencies]
 embed-resource = "3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 tokio-tungstenite = "0.26"

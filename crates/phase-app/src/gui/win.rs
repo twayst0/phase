@@ -106,7 +106,16 @@ pub fn summon_existing_instance() -> bool {
     true
 }
 
-pub fn show_window(h: isize, activate: bool) {
+/// What helps when the window does not open.
+pub const WINDOW_HELP: &str = "WebView2 Runtime gerekli olabilir · may be required:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703";
+
+pub fn handle_of(w: &tao::window::Window) -> isize {
+    use tao::platform::windows::WindowExtWindows;
+    w.hwnd()
+}
+
+pub fn show_window(w: &tao::window::Window, activate: bool) {
+    let h = handle_of(w);
     unsafe {
         if IsIconic(hwnd(h)) != 0 {
             ShowWindow(hwnd(h), SW_RESTORE);
@@ -119,8 +128,13 @@ pub fn show_window(h: isize, activate: bool) {
     }
 }
 
-pub fn hide_window(h: isize) {
-    unsafe { ShowWindow(hwnd(h), SW_HIDE) };
+/// Pixels per CSS pixel of the bar's page.
+pub fn scale_of(w: &tao::window::Window) -> f64 {
+    w.scale_factor()
+}
+
+pub fn hide_window(w: &tao::window::Window) {
+    unsafe { ShowWindow(hwnd(handle_of(w)), SW_HIDE) };
 }
 
 pub fn is_visible(h: isize) -> bool {

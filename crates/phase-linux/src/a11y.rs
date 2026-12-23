@@ -422,6 +422,8 @@ impl Bus {
         };
         let said = self.extents(&f).await;
         let place = match crate::wayland::real_place(w) {
+            // GTK 3 gives the frame with the title bar the window manager drew; what is in it, right
+            Some(_) if (said.w, said.h) == (w.rect.w, w.rect.h) => Place { k: 1.0, dx: (w.rect.x - said.x) as f64, dy: (w.rect.y - said.y) as f64 },
             Some((r, shadow)) => Place::of(said, r, shadow),
             // nobody knows where the window is; if it fills the work area, that is where
             None => {

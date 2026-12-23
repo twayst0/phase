@@ -65,6 +65,26 @@ pub fn find_browser() -> Option<(PathBuf, &'static str)> {
     if let Some(p) = std::env::var_os("PHASE_STT_BROWSER").map(PathBuf::from).filter(|p| p.is_file()) {
         return Some((p, "custom"));
     }
+    #[cfg(target_os = "linux")]
+    {
+        // a browser in a sandbox (snap, flatpak) cannot use a profile phase gives it
+        let at = |names: &[&str]| names.iter().find_map(|n| phase_linux::apps::on_path(n)).filter(|p| !p.starts_with("/snap"));
+        // (Chromium has no recognizer of its own: Google gives that to Chrome only)
+        at(&["google-chrome-stable", "google-chrome", "google-chrome-beta"]).map(|p| (p, "chrome")).or_else(|| at(&["microsoft-edge-stable", "microsoft-edge"]).map(|p| (p, "edge")))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let at = |app: &str, exe: &str| {
+            [PathBuf::from("/Applications"), crate::paths::home().join("Applications")].into_iter().map(|d| d.join(app).join("Contents/MacOS").join(exe)).find(|p| p.is_file())
+        };
+        at("Google Chrome.app", "Google Chrome").map(|p| (p, "chrome")).or_else(|| at("Microsoft Edge.app", "Microsoft Edge").map(|p| (p, "edge")))
+    }
+    #[cfg(windows)]
+    installed_on_windows()
+}
+
+#[cfg(windows)]
+fn installed_on_windows() -> Option<(PathBuf, &'static str)> {
     let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
     let mut cands: Vec<(PathBuf, &'static str)> = Vec::new();
     for base in [env("ProgramFiles"), env("ProgramFiles(x86)"), env("LOCALAPPDATA")].into_iter().flatten() {
@@ -114,6 +134,73 @@ pub fn trim_profile(dir: &Path) {
     }
 }
 
+/// What hides a window differs, and so does what the browser needs for it.
+pub fn system_args() -> Vec<String> {
+    if cfg!(target_os = "linux") {
+        // phase can make an X11 window invisible, not a Wayland one
+        vec!["--ozone-platform=x11".into(), "--password-store=basic".into()]
+    } else if cfg!(target_os = "macos") {
+        vec!["--use-mock-keychain".into(), "--window-position=20000,20000".into()]
+    } else {
+        vec![]
+    }
+}
+
+/// Start a helper that ends with phase, however phase ends. (Windows: the caller puts it into a job.)
+pub fn spawn(cmd: Command) -> std::io::Result<Child> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        use std::sync::mpsc::{channel, Sender};
+        // Linux ends the child with the *thread* that started it: so one that stays starts them all
+        type Order = (Command, Sender<std::io::Result<Child>>);
+        static STARTER: Mutex<Option<Sender<Order>>> = Mutex::new(None);
+        let mut cmd = cmd;
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+                Ok(())
+            });
+        }
+        let mut g = STARTER.lock();
+        if g.is_none() {
+            let (tx, rx) = channel::<Order>();
+            std::thread::Builder::new().name("phase-starter".into()).spawn(move || {
+                while let Ok((mut c, back)) = rx.recv() {
+                    let _ = back.send(c.spawn());
+                }
+            })?;
+            *g = Some(tx);
+        }
+        let (tx, rx) = channel();
+        let gone = || std::io::Error::other("the thread that starts helpers is gone");
+        g.as_ref().ok_or_else(gone)?.send((cmd, tx)).map_err(|_| gone())?;
+        rx.recv().map_err(|_| gone())?
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let mut cmd = cmd;
+        cmd.spawn()
+    }
+}
+
+/// phase's own browser window is there (a hidden or minimized page stops listening), but nobody
+/// sees it, and the window the user was in keeps the keyboard.
+pub fn hide_window_of(pid: u32) {
+    #[cfg(windows)]
+    let front = win::foreground();
+    #[cfg(target_os = "linux")]
+    let front = phase_linux::bar::front();
+    std::thread::spawn(move || {
+        #[cfg(windows)]
+        win::hide_browser_windows(pid, front, Duration::from_secs(8));
+        #[cfg(target_os = "linux")]
+        phase_linux::bar::hide_browser_windows(pid, front, Duration::from_secs(8));
+        #[cfg(target_os = "macos")]
+        phase_mac::shell::hide_browser_windows(pid, Duration::from_secs(8));
+    });
+}
+
 /// Browser flags: an app window (no tabs, no address bar) on a throw-away profile, microphone
 /// allowed without a prompt (only in this profile), never throttled in the background.
 pub fn browser_args(url: &str, profile: &Path) -> Vec<String> {
@@ -130,13 +217,16 @@ pub fn browser_args(url: &str, profile: &Path) -> Vec<String> {
         "--disable-background-timer-throttling".into(),
         "--disable-renderer-backgrounding".into(),
         "--disable-backgrounding-occluded-windows".into(),
-        format!("--disable-features=CalculateNativeWinOcclusion,Translate,MediaRouter,GlobalMediaControls,{NO_MODELS}"),
+        format!("--disable-features=CalculateNativeWinOcclusion,Translate,MediaRouter,GlobalMediaControls,MacWebContentsOcclusion,{NO_MODELS}"),
         "--disable-component-update".into(),
         CACHE.into(),
         "--autoplay-policy=no-user-gesture-required".into(),
         "--mute-audio".into(),
         "--window-size=320,200".into(),
     ]
+    .into_iter()
+    .chain(system_args())
+    .collect()
 }
 
 /// "tr" / "en" / "tr-TR" → a BCP-47 tag for the recognizer.
@@ -264,11 +354,9 @@ impl Stt {
         let _ = std::fs::create_dir_all(&profile);
         let lang = self.inner.lock().lang.clone();
         let url = format!("http://127.0.0.1:{port}/stt?t={token}&lang={}", bcp47(&lang));
-        #[cfg(windows)]
-        let fg_before = win::foreground();
         let mut cmd = Command::new(&exe);
         cmd.args(browser_args(&url, &profile)).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        let child = match cmd.spawn() {
+        let child = match spawn(cmd) {
             Ok(c) => c,
             Err(e) => {
                 log::warn!("stt: cannot start {}: {e}", exe.display());
@@ -295,8 +383,7 @@ impl Stt {
             g.gen
         };
         // make the window invisible and give the focus back, as soon as it exists
-        #[cfg(windows)]
-        std::thread::spawn(move || win::hide_browser_windows(pid, fg_before, Duration::from_secs(8)));
+        hide_window_of(pid);
         // watchdog: the page must connect; then close the browser when unused for a while
         let me = self.clone();
         std::thread::spawn(move || {

@@ -86,13 +86,36 @@ pub struct Wlr {
     at: Mutex<(i32, i32)>,
 }
 
+/// Keys of everyday use are always in the layout: a new layout takes programs a moment to learn.
+fn usual() -> Vec<u32> {
+    let mut v: Vec<u32> = MODS.iter().map(|m| m.0).collect();
+    v.extend(0x20..=0x7E);
+    v.extend("çğıöşüÇĞİÖŞÜ€äßéèñ".chars().map(keysym::of_char));
+    v.extend([keysym::ESCAPE, keysym::RETURN, keysym::TAB, 0xFF08, 0xFFFF, 0xFF61, 0xFF63, 0xFF67]);
+    v.extend(0xFF50..=0xFF57);
+    v.extend(0xFFBE..=0xFFC9);
+    v.extend(0x1008_FF11..=0x1008_FF17);
+    v
+}
+
+/// XKB has room for 247 keys.
+const ROOM: usize = 246;
+
 /// Shift, Control, Alt, Super with their core modifier bits.
 const MODS: [(u32, u32, &str); 4] = [(keysym::SHIFT, 1, "Shift"), (keysym::CONTROL, 4, "Control"), (keysym::ALT, 8, "Mod1"), (keysym::SUPER, 64, "Mod4")];
 
 /// A layout with one key for every keysym. Keycodes are counted from 8 in XKB.
 pub fn keymap(syms: &[u32]) -> String {
     let codes: String = (0..syms.len()).map(|i| format!("<K{i}> = {};", i + 9)).collect();
-    let keys: String = syms.iter().enumerate().map(|(i, s)| format!("key <K{i}> {{[ 0x{s:x} ]}};")).collect();
+    let keys: String = syms
+        .iter()
+        .enumerate()
+        .map(|(i, s)| match s {
+            // Shift with a letter is its capital, as on a real keyboard
+            0x61..=0x7A => format!("key <K{i}> {{[ 0x{s:x}, 0x{:x} ]}};", s - 0x20),
+            _ => format!("key <K{i}> {{[ 0x{s:x} ]}};"),
+        })
+        .collect();
     let mods: String = MODS.iter().filter_map(|(s, _, n)| syms.iter().position(|x| x == s).map(|i| format!("modifier_map {n} {{ <K{i}> }};"))).collect();
     format!(
         "xkb_keymap {{\nxkb_keycodes \"phase\" {{ minimum = 8; maximum = {}; {codes} }};\nxkb_types \"phase\" {{ include \"complete\" }};\n\
@@ -151,24 +174,42 @@ impl Line {
         self.t0.elapsed().as_millis() as u32
     }
 
-    /// The modifiers and these keysyms.
+    /// Make sure these keysyms are on the keyboard.
     fn set_layout(&mut self, syms: &[u32]) -> Result<()> {
-        let mut v: Vec<u32> = MODS.iter().map(|m| m.0).collect();
+        if !self.layout.is_empty() && syms.iter().all(|s| self.layout.contains(s)) {
+            return Ok(());
+        }
+        let first = self.layout.is_empty();
+        let mut v = usual();
         for s in syms {
             if !v.contains(s) {
                 v.push(*s);
             }
         }
-        if v.len() <= self.layout.len() && v.iter().all(|s| self.layout.contains(s)) {
-            return Ok(());
+        if v.len() > ROOM {
+            // a long text in another script: only what it needs
+            v = MODS.iter().map(|m| m.0).collect();
+            for s in syms {
+                if !v.contains(s) && v.len() < ROOM {
+                    v.push(*s);
+                }
+            }
         }
         let mut text = keymap(&v).into_bytes();
         text.push(0);
         let mut f = memory(text.len() as u64)?;
         f.write_all(&text)?;
         self.keyboard.keymap(wl_keyboard::KeymapFormat::XkbV1.into(), f.as_fd(), text.len() as u32);
-        self.q.roundtrip(&mut self.told)?;
         self.layout = v;
+        // the compositor passes the new layout on with the next key: a Shift that means nothing,
+        // and time for the program in front to read it
+        let t = self.now();
+        self.keyboard.key(t, 1, 1);
+        self.keyboard.modifiers(1, 0, 0, 0);
+        self.keyboard.key(t, 1, 0);
+        self.keyboard.modifiers(0, 0, 0, 0);
+        self.q.roundtrip(&mut self.told)?;
+        std::thread::sleep(Duration::from_millis(if first { 60 } else { 140 }));
         Ok(())
     }
 
@@ -300,7 +341,9 @@ mod tests {
     fn a_layout_and_a_picture() {
         let k = keymap(&[keysym::SHIFT, keysym::CONTROL, 0x61, 0x0101_F600]);
         assert!(k.contains("<K2> = 11;") && k.contains("key <K3> {[ 0x101f600 ]};") && k.contains("modifier_map Control { <K1> };"));
-        assert!(!k.contains("Mod4"));
+        assert!(k.contains("[ 0x61, 0x41 ]") && !k.contains("Mod4"));
+        let u = usual();
+        assert!(u.len() < ROOM && u.iter().enumerate().all(|(i, s)| !u[..i].contains(s)), "{}", u.len());
         // 2×2 with 4 bytes of padding
         let d = [1, 2, 3, 0, 4, 5, 6, 0, 9, 9, 9, 9, 7, 8, 9, 0, 10, 11, 12, 0, 9, 9, 9, 9];
         assert_eq!(to_bgra(&d, 2, 2, 12, false, false), [1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0, 10, 11, 12, 0]);

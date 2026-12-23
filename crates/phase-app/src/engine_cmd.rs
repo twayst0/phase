@@ -9,6 +9,11 @@ use std::io::Write;
 pub fn run(fake: bool, port: u16, token: Option<String>) -> i32 {
     crate::logging::init("phase", true);
     crate::logging::install_panic_hook(false);
+    crate::platform::init_process();
+    crate::main_loop::run(move || work(fake, port, token))
+}
+
+fn work(fake: bool, port: u16, token: Option<String>) -> i32 {
     let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().thread_name("phase-engine").build() {
         Ok(r) => r,
         Err(e) => {
@@ -28,7 +33,9 @@ pub fn run(fake: bool, port: u16, token: Option<String>) -> i32 {
 }
 
 async fn serve(fake: bool, port: u16, token: Option<String>) -> Result<()> {
-    crate::platform::init_process();
+    if !fake {
+        crate::main_loop::need();
+    }
     let p = crate::platform::make(fake, !fake, !fake)?;
     let exe = crate::paths::exe_path();
     let engine = Engine::new(EngineOptions {
@@ -41,7 +48,7 @@ async fn serve(fake: bool, port: u16, token: Option<String>) -> Result<()> {
     })?;
     engine.set_app_info(json!({
         "shell": false, "headless": true, "exe": exe, "mcp_command": format!("\"{}\" mcp", exe.display()),
-        "hotkey": "", "os_build": os_build(), "backdrop": "none",
+        "hotkey": "", "os": std::env::consts::OS, "os_build": os_build(), "backdrop": "none",
     }));
     let srv = crate::server::start(engine.clone(), port, token).await?;
     let pid = std::process::id();

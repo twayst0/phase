@@ -12,13 +12,13 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CARGO_TERM_COLOR: always
+  CARGO_TERM_COLOR: never
 
 jobs:
   linux:
-    name: Linux layer on real desktops
+    name: Linux on real desktops
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
         with:
@@ -28,49 +28,61 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             gstreamer1.0-pipewire tesseract-ocr tesseract-ocr-tur xvfb xfwm4 xfce4-panel mousepad at-spi2-core dbus-x11 x11-utils x11-xserver-utils \
-            sway xwayland imagemagick fonts-dejavu fonts-noto-cjk libgail-common libatk-adaptor
+            sway xwayland grim imagemagick fonts-dejavu fonts-noto-cjk libgail-common libatk-adaptor espeak-ng >/dev/null
       - name: Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
       - name: Build
-        run: cargo build -p phase-linux --example probe
+        run: cargo build -p phase-linux --example probe && cargo build -p phase-app
       - name: Tests
-        run: cargo test -p phase-linux -p phase-draw -p phase-types
-      - name: X11
+        run: cargo test -p phase-linux -p phase-draw -p phase-types -p phase-app
+      - name: X11, the parts
         run: bash scripts/ci/x11.sh ./target/debug/examples/probe
-      - name: Wayland
+      - name: X11, the program
+        if: ${{ !cancelled() }}
+        run: SHOT=/tmp/bar-x11.png bash scripts/ci/x11.sh bash scripts/ci/app.sh target/debug
+      - name: Wayland, the parts
         if: ${{ !cancelled() }}
         run: bash scripts/ci/sway.sh ./target/debug/examples/probe
+      - name: Wayland, the program
+        if: ${{ !cancelled() }}
+        run: SHOT=/tmp/bar-wayland.png bash scripts/ci/sway.sh bash scripts/ci/app.sh target/debug
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures-linux
+          path: /tmp/*.png
+          retention-days: 3
 
-  probe-mac:
+  mac:
+    name: macOS (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel, macos-26-intel, macos-26]
+        os: [macos-15-intel, macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 45
+    env:
+      PHASE_NO_ASK: 1
     steps:
-      - name: What a program may do here
-        run: |
-          sw_vers; uname -m
-          cat > p.swift <<'S'
-          import Cocoa
-          import ApplicationServices
-          print("AX trusted:", AXIsProcessTrusted())
-          print("screen capture:", CGPreflightScreenCaptureAccess())
-          print("post events:", CGPreflightPostEventAccess(), "listen:", CGPreflightListenEventAccess())
-          for s in NSScreen.screens { print("screen", s.frame, "visible", s.visibleFrame, "scale", s.backingScaleFactor) }
-          let to = CGPoint(x: 333, y: 222)
-          CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: to, mouseButton: .left)?.post(tap: .cghidEventTap)
-          usleep(200000)
-          print("cursor now:", CGEvent(source: nil)!.location)
-          let app = NSWorkspace.shared.frontmostApplication
-          print("front:", app?.localizedName ?? "-", app?.processIdentifier ?? 0)
-          let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: CGEventMask(1 << CGEventType.keyDown.rawValue), callback: { _, _, e, _ in Unmanaged.passUnretained(e) }, userInfo: nil)
-          print("event tap:", tap != nil)
-          S
-          swiftc p.swift -o p 2>&1 | grep -v warning | head; ./p
-          open -a TextEdit; sleep 4
-          osascript -e 'tell application "System Events" to get name of every window of process "TextEdit"' || true
-          osascript -e 'tell application "System Events" to count UI elements of window 1 of process "TextEdit"' || true
-          screencapture -x shot.png; ls -l shot.png; sips -g pixelWidth -g pixelHeight shot.png | tail -2
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build -p phase-mac --example probe && cargo build -p phase-app
+      - name: Tests
+        run: cargo test -p phase-mac -p phase-draw -p phase-types -p phase-app
+      - name: The parts
+        run: ./target/debug/examples/probe
+      - name: The program
+        if: ${{ !cancelled() }}
+        run: SHOT=/tmp/bar-mac.png bash scripts/ci/app.sh target/debug
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures-${{ matrix.os }}
+          path: /tmp/*.png
+          retention-days: 3

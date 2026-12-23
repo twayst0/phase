@@ -38,6 +38,37 @@ struct Inner {
     waiting: Option<Value>,
     last_use: Option<Instant>,
     gen: u64,
+    /// the system's own voice, while it speaks
+    speaker: Option<Child>,
+}
+
+/// The program that speaks with a voice of this system, for a page that has none (WebKitGTK).
+fn speaker(text: &str, lang: &str) -> Option<Command> {
+    let short = lang.split(['-', '_']).next().unwrap_or("en").to_string();
+    #[cfg(target_os = "linux")]
+    {
+        use phase_linux::apps::on_path;
+        if let Some(p) = on_path("espeak-ng").or_else(|| on_path("espeak")) {
+            let mut c = Command::new(p);
+            c.args(["-v", &short, "-s", "165", "--", text]);
+            return Some(c);
+        }
+        let mut c = Command::new(on_path("spd-say")?);
+        c.args(["--wait", "-l", &short, "--", text]);
+        Some(c)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = short;
+        let mut c = Command::new("/usr/bin/say");
+        c.args(["--", text]);
+        Some(c)
+    }
+    #[cfg(windows)]
+    {
+        let _ = (text, short);
+        None
+    }
 }
 
 pub struct Tts {
@@ -55,6 +86,14 @@ pub fn find_edge() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("PHASE_TTS_BROWSER").map(PathBuf::from) {
         return Some(p).filter(|p| p.is_file());
     }
+    #[cfg(target_os = "linux")]
+    return ["microsoft-edge-stable", "microsoft-edge"].iter().find_map(|n| phase_linux::apps::on_path(n));
+    #[cfg(target_os = "macos")]
+    return [PathBuf::from("/Applications"), crate::paths::home().join("Applications")]
+        .into_iter()
+        .map(|d| d.join("Microsoft Edge.app/Contents/MacOS/Microsoft Edge"))
+        .find(|p| p.is_file());
+    #[cfg(windows)]
     ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"]
         .iter()
         .filter_map(|k| std::env::var_os(k).map(PathBuf::from))
@@ -80,6 +119,9 @@ pub fn edge_args(url: &str, profile: &Path) -> Vec<String> {
         "--autoplay-policy=no-user-gesture-required".into(),
         "--window-size=320,200".into(),
     ]
+    .into_iter()
+    .chain(crate::stt::system_args())
+    .collect()
 }
 
 impl Tts {
@@ -95,6 +137,7 @@ impl Tts {
 
     pub fn handle(self: &Arc<Self>, v: &Value, port: u16, token: &str, is_page: &mut bool) {
         match v.get("type").and_then(Value::as_str).unwrap_or("") {
+            "tts_say" if v["local"] == true => self.say_here(v["id"].clone(), v["text"].as_str().unwrap_or(""), v["lang"].as_str().unwrap_or("")),
             "tts_say" => {
                 let say = json!({"id": v["id"], "lang": v["lang"], "text": v["text"].as_str().unwrap_or("").chars().take(1500).collect::<String>()});
                 let ready = {
@@ -120,7 +163,14 @@ impl Tts {
                 }
             }
             "tts_stop" => {
-                self.inner.lock().waiting = None;
+                {
+                    let mut g = self.inner.lock();
+                    g.waiting = None;
+                    if let Some(mut c) = g.speaker.take() {
+                        let _ = c.kill();
+                        let _ = c.wait();
+                    }
+                }
                 self.emit("tts_ctl", json!({"stop": true}));
             }
             "tts_warm" => {
@@ -163,6 +213,39 @@ impl Tts {
         }
     }
 
+    /// With a voice of this computer; nothing leaves it.
+    fn say_here(self: &Arc<Self>, id: Value, text: &str, lang: &str) {
+        let none = |me: &Self, id: Value| me.emit("tts", json!({"state": "unavailable", "reason": "no_local", "id": id}));
+        let text: String = text.chars().take(1500).collect();
+        let child = speaker(&text, lang).and_then(|mut c| {
+            c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+            crate::stt::spawn(c).map_err(|e| log::warn!("tts: {e}")).ok()
+        });
+        let Some(child) = child else { return none(self, id) };
+        let pid = child.id();
+        if let Some(mut old) = self.inner.lock().speaker.replace(child) {
+            let _ = old.kill();
+            let _ = old.wait();
+        }
+        self.emit("tts", json!({"state": "start", "id": id, "voice": ""}));
+        let me = self.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_millis(80));
+            let mut g = me.inner.lock();
+            match g.speaker.as_mut() {
+                Some(c) if c.id() == pid => match c.try_wait() {
+                    Ok(None) => continue,
+                    _ => g.speaker = None,
+                },
+                // stopped, or something else is being said
+                _ => return,
+            }
+            drop(g);
+            me.emit("tts", json!({"state": "end", "id": id}));
+            return;
+        });
+    }
+
     pub fn page_gone(&self) {
         self.inner.lock().connected = false;
     }
@@ -192,11 +275,9 @@ impl Tts {
         crate::stt::trim_profile(&profile);
         let _ = std::fs::create_dir_all(&profile);
         let url = format!("http://127.0.0.1:{port}/tts?t={token}");
-        #[cfg(windows)]
-        let fg = crate::stt::win::foreground();
         let mut cmd = Command::new(&exe);
         cmd.args(edge_args(&url, &profile)).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        let child = match cmd.spawn() {
+        let child = match crate::stt::spawn(cmd) {
             Ok(c) => c,
             Err(e) => {
                 log::warn!("tts: cannot start {}: {e}", exe.display());
@@ -219,9 +300,7 @@ impl Tts {
             g.gen += 1;
             g.gen
         };
-        #[cfg(windows)]
-        std::thread::spawn(move || crate::stt::win::hide_browser_windows(pid, fg, Duration::from_secs(8)));
-        let _ = pid;
+        crate::stt::hide_window_of(pid);
         let me = self.clone();
         std::thread::spawn(move || {
             let t0 = Instant::now();

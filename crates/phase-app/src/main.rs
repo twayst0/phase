@@ -9,6 +9,7 @@ mod doctor;
 mod eng;
 mod engine_cmd;
 mod logging;
+mod main_loop;
 mod mcp_cmd;
 mod paths;
 mod platform;
@@ -23,7 +24,6 @@ mod state;
 #[cfg(not(feature = "real"))]
 mod stub;
 
-#[cfg(windows)]
 mod gui;
 
 use cli::Cmd;
@@ -58,20 +58,13 @@ fn main() {
             0
         }
         Cmd::Help => {
-            print!("{}", cli::HELP);
+            print!("{}", cli::help());
             0
         }
     };
     std::process::exit(code);
 }
 
-#[cfg(windows)]
 fn app(fake: bool, background: bool, startup: bool) -> i32 {
     gui::main(fake, background, startup)
-}
-
-#[cfg(not(windows))]
-fn app(_fake: bool, _background: bool, _startup: bool) -> i32 {
-    eprintln!("The phase window needs Windows. Here use: phase engine --headless --fake (then open the printed URL).");
-    1
 }

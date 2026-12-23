@@ -62,25 +62,31 @@ fn is_phase(pid: u32) -> bool {
 
 // ── Sway ─────────────────────────────────────────────────────────────────────────────────────
 
+/// How far the program's own area is inside its window: left, right, top, bottom.
+type Inset = (i32, i32, i32, i32);
+
 /// The leaves of `swaymsg -t get_tree`.
-pub fn sway_windows(tree: &Value) -> Vec<WindowInfo> {
-    fn walk(v: &Value, visible: bool, out: &mut Vec<WindowInfo>) {
+pub fn sway_windows(tree: &Value) -> Vec<(WindowInfo, Inset)> {
+    fn walk(v: &Value, visible: bool, out: &mut Vec<(WindowInfo, Inset)>) {
         let pid = v["pid"].as_u64().unwrap_or(0) as u32;
         let leaf = pid != 0 && v["nodes"].as_array().is_none_or(|n| n.is_empty());
         if leaf {
             let (r, inner) = (&v["rect"], &v["window_rect"]);
             let n = |v: &Value, k: &str| v[k].as_i64().unwrap_or(0) as i32;
-            // without the borders and the title Sway draws
-            let rect = Rect::new(n(r, "x") + n(inner, "x"), n(r, "y") + n(inner, "y"), n(inner, "width"), n(inner, "height"));
-            out.push(WindowInfo {
+            let rect = Rect::new(n(r, "x"), n(r, "y"), n(r, "width"), n(r, "height"));
+            // Sway draws borders and a title around it
+            let (il, it, iw, ih) = (n(inner, "x"), n(inner, "y"), n(inner, "width"), n(inner, "height"));
+            let inset = if iw > 0 && ih > 0 { (il, (rect.w - il - iw).max(0), it, (rect.h - it - ih).max(0)) } else { (0, 0, 0, 0) };
+            let w = WindowInfo {
                 hwnd: v["id"].as_i64().unwrap_or(0) as isize,
                 title: v["name"].as_str().unwrap_or("").into(),
                 process: windows::process_name(pid),
                 pid,
-                rect: if rect.is_empty() { Rect::new(n(r, "x"), n(r, "y"), n(r, "width"), n(r, "height")) } else { rect },
+                rect,
                 minimized: !visible || v["visible"] == Value::Bool(false),
                 foreground: v["focused"] == Value::Bool(true),
-            });
+            };
+            out.push((w, inset));
         }
         let hidden = v["name"] == "__i3_scratch";
         for k in ["nodes", "floating_nodes"] {
@@ -91,7 +97,7 @@ pub fn sway_windows(tree: &Value) -> Vec<WindowInfo> {
     }
     let mut out = Vec::new();
     walk(tree, true, &mut out);
-    out.sort_by_key(|w| (!w.foreground, w.minimized));
+    out.sort_by_key(|(w, _)| (!w.foreground, w.minimized));
     out
 }
 
@@ -251,6 +257,8 @@ fn of_frames(frames: Vec<Frame>, k: f64) -> Vec<WindowInfo> {
         .collect()
 }
 
+static INSETS: Mutex<Vec<(isize, Inset)>> = Mutex::new(Vec::new());
+
 /// Shared by everything that asks for the list within a moment.
 static CACHE: Mutex<Option<(Instant, Vec<WindowInfo>)>> = Mutex::new(None);
 
@@ -265,7 +273,11 @@ pub fn list(a: &A11y, limit: usize) -> Vec<WindowInfo> {
     }
     let k = x::scale();
     let mut v: Vec<WindowInfo> = match desktop() {
-        Desktop::Sway => ask("swaymsg", &["-t", "get_tree", "-r"]).map(|t| sway_windows(&t)).unwrap_or_default().into_iter().map(|mut w| { w.rect = scaled(w.rect, k); w }).collect(),
+        Desktop::Sway => {
+            let v = ask("swaymsg", &["-t", "get_tree", "-r"]).map(|t| sway_windows(&t)).unwrap_or_default();
+            *INSETS.lock() = v.iter().map(|(w, i)| (w.hwnd, *i)).collect();
+            v.into_iter().map(|(mut w, _)| { w.rect = scaled(w.rect, k); w }).collect()
+        }
         Desktop::Hyprland => ask("hyprctl", &["-j", "clients"]).map(|t| hypr_windows(&t)).unwrap_or_default().into_iter().map(|mut w| { w.rect = scaled(w.rect, k); w }).collect(),
         Desktop::Kde => kde_windows(&kwin::list(), number_of).into_iter().map(|(_, mut w)| { w.rect = scaled(w.rect, k); w }).collect(),
         _ => of_frames(a.frames(), k),
@@ -289,6 +301,12 @@ pub fn real_place(w: &WindowInfo) -> Option<(Rect, (i32, i32, i32, i32))> {
     match desktop() {
         Desktop::X11 => windows::inner(w.hwnd).map(|r| (r, windows::shadow(w.hwnd))),
         Desktop::Closed => None,
+        Desktop::Sway => {
+            let k = x::scale();
+            let (l, r, t, b) = INSETS.lock().iter().find(|(h, _)| *h == w.hwnd).map(|i| i.1).unwrap_or_default();
+            let i = scaled(Rect::new(l, t, l + r, t + b), k);
+            Some((Rect::new(w.rect.x + i.x, w.rect.y + i.y, w.rect.w - i.w, w.rect.h - i.h), (0, 0, 0, 0)))
+        }
         _ => Some((w.rect, (0, 0, 0, 0))),
     }
 }
@@ -436,8 +454,8 @@ mod tests {
             {"name": "eDP-1", "nodes": [{"name": "1", "nodes": [leaf(5, "one", false), leaf(6, "two", true)], "floating_nodes": []}]},
             {"name": "__i3", "nodes": [{"name": "__i3_scratch", "nodes": [], "floating_nodes": [leaf(7, "put away", false)]}]}]});
         let v = sway_windows(&t);
-        assert_eq!(v.iter().map(|w| (w.hwnd, w.foreground, w.minimized)).collect::<Vec<_>>(), [(6, true, false), (5, false, false), (7, false, true)]);
-        assert_eq!(v[0].rect, Rect::new(102, 78, 800, 600));
+        assert_eq!(v.iter().map(|(w, _)| (w.hwnd, w.foreground, w.minimized)).collect::<Vec<_>>(), [(6, true, false), (5, false, false), (7, false, true)]);
+        assert_eq!((v[0].0.rect, v[0].1), (Rect::new(100, 50, 804, 630), (2, 2, 28, 2)));
 
         let h = json!([{"address": "0x55d0", "at": [10, 20], "size": [300, 200], "title": "b", "class": "Kitty", "pid": -1, "focusHistoryID": 1, "workspace": {"id": 1}},
             {"address": "0x55d1", "at": [0, 0], "size": [1, 1], "title": "a", "class": "x", "pid": -1, "focusHistoryID": 0, "workspace": {"id": -98}}]);

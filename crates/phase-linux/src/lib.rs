@@ -11,6 +11,7 @@
 mod a11y;
 pub mod apps;
 mod backend;
+pub mod bar;
 mod capture;
 mod clipboard;
 pub mod input;

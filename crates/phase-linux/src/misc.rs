@@ -111,6 +111,19 @@ pub fn parent_of(stat: &str) -> Option<i32> {
     stat.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok()
 }
 
+/// Did `pid`, or somebody it started, start this one?
+pub fn is_child_of(child: u32, pid: u32) -> bool {
+    let mut p = child as i32;
+    for _ in 0..12 {
+        match std::fs::read_to_string(format!("/proc/{p}/stat")).ok().and_then(|s| parent_of(&s)) {
+            Some(q) if q == pid as i32 => return true,
+            Some(q) if q > 1 => p = q,
+            _ => return false,
+        }
+    }
+    false
+}
+
 /// End a process and everything it started, the parent first (it must not start another one).
 pub fn kill_tree(pid: u32) -> bool {
     let me = std::process::id();

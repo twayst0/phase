@@ -45,7 +45,11 @@ fn get_image(x: &X, drawable: u32, r: Rect) -> Result<Pixels> {
 
 /// Where phase's own windows can be seen, in X coordinates.
 fn own_places(x: &X) -> Vec<(Window, Rect)> {
-    let ours = crate::windows::excluded().lock().clone();
+    let mut ours = crate::windows::excluded().lock().clone();
+    if crate::bar::shown_in_pictures() {
+        let stage = crate::overlay_ids();
+        ours.retain(|w| stage.contains(w));
+    }
     let mut out = Vec::new();
     for w in ours {
         let id = w as Window;

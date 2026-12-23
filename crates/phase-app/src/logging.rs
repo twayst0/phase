@@ -132,7 +132,6 @@ pub fn install_panic_hook(gui: bool) {
             return;
         }
         if gui {
-            #[cfg(windows)]
             crate::gui::win::message_box(
                 "phase",
                 &format!(

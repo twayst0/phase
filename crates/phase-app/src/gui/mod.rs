@@ -1,8 +1,22 @@
-//! The phase bar: tao window + wry (WebView2) + tray + global hotkey, with the engine and its
-//! local server running in-process (tokio runtime).
+//! The phase bar: tao window + wry (WebView2, WebKitGTK or WKWebView) + tray + global hotkey, with
+//! the engine and its local server running in-process (tokio runtime).
+//!
+//! What a window can do differs: `win` is this system's half (`win.rs`, `linux.rs` or `mac.rs`, all
+//! with the same functions), `instance` the part about being the only phase.
 
+#[cfg(unix)]
+mod instance;
 mod mover;
+#[cfg(target_os = "linux")]
+#[path = "linux.rs"]
 pub mod win;
+#[cfg(target_os = "macos")]
+#[path = "mac.rs"]
+pub mod win;
+#[cfg(windows)]
+pub mod win;
+#[cfg(windows)]
+use win as instance;
 
 use crate::eng::{Engine, EngineOptions};
 use crate::shell_core::{
@@ -22,15 +36,15 @@ use std::time::{Duration, Instant};
 use tao::dpi::{LogicalSize, PhysicalSize};
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
-use tao::platform::windows::{EventLoopBuilderExtWindows, WindowBuilderExtWindows, WindowExtWindows};
+#[cfg(windows)]
+use tao::platform::windows::{EventLoopBuilderExtWindows, WindowBuilderExtWindows};
 use tao::window::{Icon as WinIcon, Window, WindowBuilder};
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use wry::http::{header::CONTENT_TYPE, Response, StatusCode};
-use wry::{
-    BackgroundThrottlingPolicy, NewWindowResponse, PermissionKind, PermissionResponse, Theme, WebContext, WebView,
-    WebViewBuilder, WebViewBuilderExtWindows,
-};
+#[cfg(windows)]
+use wry::WebViewBuilderExtWindows;
+use wry::{BackgroundThrottlingPolicy, NewWindowResponse, PermissionKind, PermissionResponse, WebContext, WebView, WebViewBuilder};
 
 /// Makes the page behave like an app, not a browser tab: no browser context menu (Print, Save as,
 /// Inspect…) except the edit menu in text fields, no page zoom, no drag-out of images/links,
@@ -40,12 +54,20 @@ document.addEventListener('contextmenu',function(e){if(!ed(e.target))e.preventDe
 document.addEventListener('dragstart',function(e){if(!ed(e.target))e.preventDefault()},true);\
 document.addEventListener('wheel',function(e){if(e.ctrlKey)e.preventDefault()},{capture:true,passive:false});\
 document.addEventListener('keydown',function(e){var k=(e.key||'').toLowerCase();\
-if(k==='f5'||k==='f12'||k==='f3'||k==='f7'||(e.ctrlKey&&['p','f','r','u','s','o','j','h','g','+','-','=','0'].indexOf(k)>=0&&!e.altKey)||(e.ctrlKey&&e.shiftKey&&['i','j','c'].indexOf(k)>=0)){\
+if(k==='f5'||k==='f12'||k==='f3'||k==='f7'||((e.ctrlKey||e.metaKey)&&['p','f','r','u','s','o','j','h','g','+','-','=','0'].indexOf(k)>=0&&!e.altKey)||(e.ctrlKey&&e.shiftKey&&['i','j','c'].indexOf(k)>=0)){\
 if(!(e.ctrlKey&&ed(e.target)&&['a','c','v','x','z','y'].indexOf(k)>=0)){e.preventDefault();}}},true);\
 var st=document.createElement('style');st.textContent='html,body{-webkit-user-select:none;user-select:none}input,textarea{-webkit-user-select:text;user-select:text}img,a{-webkit-user-drag:none}';\
 (document.head||document.documentElement).appendChild(st);})();";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// What draws the page.
+#[cfg(windows)]
+const WEB_ENGINE: &str = "WebView2";
+#[cfg(target_os = "linux")]
+const WEB_ENGINE: &str = "WebKitGTK";
+#[cfg(target_os = "macos")]
+const WEB_ENGINE: &str = "WebKit";
 const ICON_32: &[u8] = include_bytes!("../../../../brand/icon-32.png");
+#[cfg(windows)]
 const ICON_64: &[u8] = include_bytes!("../../../../brand/icon-64.png");
 /// Logical size of the error page.
 const ERROR_SIZE: (f64, f64) = (440.0, 300.0);
@@ -62,6 +84,9 @@ pub enum UserEvent {
     Tray(TrayIconEvent),
     Menu(MenuEvent),
     Hotkey(GlobalHotKeyEvent),
+    /// A shortcut the desktop keeps for phase (Wayland): its id, down or up.
+    #[cfg(target_os = "linux")]
+    Shortcut(String, bool),
     ShowFallback,
     /// The page did not answer `__phaseExit('hide')` in time.
     HideFallback,
@@ -144,6 +169,10 @@ fn register_hotkey(m: &GlobalHotKeyManager, chain: &[&'static str]) -> Option<(H
 
 /// For `phase.exe doctor`: which hotkeys are free right now.
 pub fn hotkey_report() -> String {
+    #[cfg(target_os = "linux")]
+    if win::wayland() {
+        return "kept by the desktop (Wayland): see its keyboard settings".into();
+    }
     let Ok(m) = GlobalHotKeyManager::new() else { return "hotkey manager unavailable".into() };
     let mut parts = Vec::new();
     for spec in core::HOTKEY_CHAIN.iter().chain(core::PTT_CHAIN.iter()) {
@@ -243,7 +272,7 @@ impl App {
     /// Clip the window to the page's shapes (everything else is click-through).
     fn update_region(&self) {
         let Some((ins, _)) = self.client_rect() else { return };
-        let rects = region_rects(&self.shape, self.window.scale_factor(), ins);
+        let rects = region_rects(&self.shape, win::scale_of(&self.window), ins);
         if !win::set_shape_region(self.hwnd, &rects) {
             log::debug!("SetWindowRgn failed for {} rect(s)", rects.len());
         }
@@ -259,7 +288,7 @@ impl App {
 
     /// Where the window belongs for the current shape and anchor (client rect).
     fn target(&self) -> Rect {
-        let mut r = core::place(self.anchor, &self.shape, self.window.scale_factor(), self.work());
+        let mut r = core::place(self.anchor, &self.shape, win::scale_of(&self.window), self.work());
         if let Some((dx, dy)) = self.aside {
             r.x += dx;
             r.y += dy;
@@ -271,7 +300,7 @@ impl App {
     /// on the screen. The bar itself never jumps: a new window size or a flipped layout keeps it
     /// where it is, the rest is a glide.
     fn apply_shape(&mut self, shape: Shape) {
-        let scale = self.window.scale_factor();
+        let scale = win::scale_of(&self.window);
         let size = shape.physical_size(scale);
         let old = std::mem::replace(&mut self.shape, shape);
         let Some((ins, client)) = self.client_rect() else {
@@ -307,13 +336,13 @@ impl App {
 
     /// Height of the bar band (physical px): the part of the window that must stay on screen.
     fn band(&self) -> i32 {
-        (core::COMPACT_SIZE.1 * self.window.scale_factor()).round() as i32
+        (core::COMPACT_SIZE.1 * win::scale_of(&self.window)).round() as i32
     }
 
     fn place_initially(&mut self, prefs: &ShellPrefs) {
         let works = win::all_work_areas();
         let primary = win::primary_work_area().or_else(|| works.first().copied()).unwrap_or(Rect::new(0, 0, 1280, 720));
-        self.anchor = restore_anchor(prefs.position(), self.window.scale_factor(), &works, primary);
+        self.anchor = restore_anchor(prefs.position(), win::scale_of(&self.window), &works, primary);
         self.works = works;
         let shape = self.shape.clone();
         self.apply_shape(shape);
@@ -322,7 +351,7 @@ impl App {
     /// Tell the page how much room there is around the bar's resting place (CSS px) and on which
     /// side its cards belong; the page answers with a new shape when its layout changes.
     fn send_dock(&self) {
-        let (scale, work) = (self.window.scale_factor().max(0.1), self.work());
+        let (scale, work) = (win::scale_of(&self.window).max(0.1), self.work());
         let css = |v: i32| (v as f64 / scale).round();
         let flip = core::wants_flip(self.anchor, scale, work);
         self.dispatch(
@@ -364,7 +393,7 @@ impl App {
     fn on_dropped(&mut self, moved: bool) {
         self.dispatch("phase:dropped", json!({"moved": moved}));
         let Some((_, client)) = self.client_rect() else { return };
-        let scale = self.window.scale_factor();
+        let scale = win::scale_of(&self.window);
         let works = win::all_work_areas();
         // the monitor under the bar, not under the middle of the (tall, mostly empty) window
         let e = self.shape.extent(false);
@@ -403,7 +432,7 @@ impl App {
 
     /// "Sağ üste geç": a named place on the monitor the bar is on.
     fn dock(&mut self, place: &str) {
-        let Some(a) = core::dock_anchor(place, self.window.scale_factor(), self.work()) else {
+        let Some(a) = core::dock_anchor(place, win::scale_of(&self.window), self.work()) else {
             log::warn!("dock: unknown place {place:?}");
             return;
         };
@@ -455,7 +484,7 @@ impl App {
         let prefs = ShellPrefs {
             x: Some(self.anchor.0),
             y: Some(self.anchor.1),
-            scale: Some(self.window.scale_factor()),
+            scale: Some(win::scale_of(&self.window)),
             version: core::PREFS_VERSION,
         };
         if let Err(e) = core::save_prefs(&self.prefs_path, &prefs) {
@@ -467,7 +496,7 @@ impl App {
     fn reset_position(&mut self) {
         let works = win::all_work_areas();
         let primary = win::primary_work_area().or_else(|| works.first().copied()).unwrap_or(Rect::new(0, 0, 1280, 720));
-        let margin = (BOTTOM_MARGIN * self.window.scale_factor()).round() as i32;
+        let margin = (BOTTOM_MARGIN * win::scale_of(&self.window)).round() as i32;
         self.works = works;
         self.reveal(true);
         self.rest_at(core::default_anchor(primary, margin));
@@ -508,7 +537,7 @@ impl App {
     /// working in another app — stealing focus there would break its actions.
     fn reveal(&mut self, activate: bool) {
         let was = self.visible;
-        win::show_window(self.hwnd, activate);
+        win::show_window(&self.window, activate);
         self.visible = true;
         if activate {
             self.window.set_focus();
@@ -522,7 +551,7 @@ impl App {
     fn hide(&mut self) {
         self.hide_pending = false;
         self.save_now();
-        win::hide_window(self.hwnd);
+        win::hide_window(&self.window);
         self.visible = false;
     }
 
@@ -556,6 +585,22 @@ impl App {
         } else {
             self.summon();
         }
+    }
+
+    /// Hold to talk: the bar shows without taking the focus (the agent then works on the app the
+    /// user was in); the page records while held.
+    fn talk(&mut self, down: bool) {
+        if down == self.ptt_down {
+            return;
+        }
+        self.ptt_down = down;
+        if down {
+            self.hide_pending = false;
+            if !self.visible {
+                self.reveal(false);
+            }
+        }
+        self.dispatch("phase:ptt", json!({"down": down}));
     }
 
     // ───────────── commands ─────────────
@@ -719,17 +764,17 @@ pub fn main(fake: bool, background: bool, startup: bool) -> i32 {
     crate::logging::install_panic_hook(true);
     let os_build = win::os_build();
     log::info!(
-        "phase {VERSION} starting (pid {}, Windows build {os_build}, background {background}, startup {startup}, fake {fake})",
+        "phase {VERSION} starting (pid {}, system build {os_build}, background {background}, startup {startup}, fake {fake})",
         std::process::id()
     );
     crate::platform::init_process();
 
-    let _instance = match win::acquire_single_instance() {
+    let _instance = match instance::acquire_single_instance() {
         Some(m) => m,
         None => {
             if !background {
                 log::info!("another instance is running; summoning it");
-                win::summon_existing_instance();
+                instance::summon_existing_instance();
             }
             return 0;
         }
@@ -767,7 +812,8 @@ pub fn main(fake: bool, background: bool, startup: bool) -> i32 {
             win::message_box(
                 "phase",
                 &format!(
-                    "phase penceresi açılamadı · phase could not open its window\n\n{e}\n\nWebView2 Runtime gerekli olabilir · may be required:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703\n\nGünlük / Log: {}",
+                    "phase penceresi açılamadı · phase could not open its window\n\n{e}\n\n{}\n\nGünlük / Log: {}",
+                    win::WINDOW_HELP,
                     crate::logging::log_path("phase").display()
                 ),
             );
@@ -785,23 +831,41 @@ fn run_gui(
     startup: bool,
 ) -> Result<(), String> {
     // ── event loop (with the "summon" message from a second instance) ──
+    #[cfg(windows)]
     let summon_msg = win::summon_message();
     let proxy_slot: Rc<RefCell<Option<EventLoopProxy<UserEvent>>>> = Rc::new(RefCell::new(None));
-    let hook_slot = proxy_slot.clone();
     let mut builder = EventLoopBuilder::<UserEvent>::with_user_event();
-    builder.with_msg_hook(move |msg| {
-        let m = unsafe { &*(msg as *const windows_sys::Win32::UI::WindowsAndMessaging::MSG) };
-        if summon_msg != 0 && m.message == summon_msg {
-            if let Some(p) = hook_slot.borrow().as_ref() {
-                let _ = p.send_event(UserEvent::Summon);
+    #[cfg(windows)]
+    {
+        let hook_slot = proxy_slot.clone();
+        builder.with_msg_hook(move |msg| {
+            let m = unsafe { &*(msg as *const windows_sys::Win32::UI::WindowsAndMessaging::MSG) };
+            if summon_msg != 0 && m.message == summon_msg {
+                if let Some(p) = hook_slot.borrow().as_ref() {
+                    let _ = p.send_event(UserEvent::Summon);
+                }
+                return true;
             }
-            return true;
-        }
-        false
-    });
-    let event_loop = builder.build();
+            false
+        });
+    }
+    #[allow(unused_mut)]
+    let mut event_loop = builder.build();
+    #[cfg(target_os = "macos")]
+    {
+        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+        // a bar and a menu bar icon, no Dock icon
+        event_loop.set_activation_policy(ActivationPolicy::Accessory);
+    }
     let proxy = event_loop.create_proxy();
     *proxy_slot.borrow_mut() = Some(proxy.clone());
+    #[cfg(unix)]
+    {
+        let p = proxy.clone();
+        instance::on_summon(move || {
+            let _ = p.send_event(UserEvent::Summon);
+        });
+    }
 
     let (engine, srv, error) = match started {
         Ok((e, s)) => (Some(e), Some(s), None),
@@ -813,30 +877,44 @@ fn run_gui(
     // ── window ──
     let initial_shape = if error.is_some() { Shape::full(ERROR_SIZE.0, ERROR_SIZE.1, 14.0) } else { Mode::Compact.shape() };
     let initial = (initial_shape.w, initial_shape.h);
-    let window = WindowBuilder::new()
+    let builder = WindowBuilder::new()
         .with_title("phase")
-        .with_window_classname(win::MAIN_CLASS)
         .with_decorations(false)
         .with_transparent(true)
-        // no shadow frame on Windows: with a window region it turns into a classic title bar.
-        // Wine needs it to create the window at all.
-        .with_undecorated_shadow(win::is_wine())
         .with_always_on_top(true)
         .with_resizable(false)
         .with_maximizable(false)
         .with_minimizable(false)
+        .with_visible(false)
+        .with_inner_size(LogicalSize::new(initial.0, initial.1))
+        .with_window_icon(win_icon(ICON_32));
+    #[cfg(windows)]
+    let builder = builder
+        .with_window_classname(win::MAIN_CLASS)
+        // no shadow frame on Windows: with a window region it turns into a classic title bar.
+        // Wine needs it to create the window at all.
+        .with_undecorated_shadow(win::is_wine())
         .with_skip_taskbar(true)
         // true per-pixel transparency without the blur-behind trick (which painted a "glass"
         // band into the region margins on Windows 10); WebView2 composes its own surface
         .with_no_redirection_bitmap(!win::is_wine())
-        .with_visible(false)
-        .with_inner_size(LogicalSize::new(initial.0, initial.1))
-        .with_window_icon(win_icon(ICON_32))
-        .with_taskbar_icon(win_icon(ICON_64))
-        .build(&event_loop)
-        .map_err(|e| format!("window: {e}"))?;
+        .with_taskbar_icon(win_icon(ICON_64));
+    #[cfg(target_os = "linux")]
+    let builder = {
+        use tao::platform::unix::WindowBuilderExtUnix;
+        builder.with_skip_taskbar(true).with_rgba_visual(true).with_app_paintable(true)
+    };
+    #[cfg(target_os = "macos")]
+    let builder = {
+        use tao::platform::macos::WindowBuilderExtMacOS;
+        builder.with_has_shadow(false)
+    };
+    let window = builder.build(&event_loop).map_err(|e| format!("window: {e}"))?;
     let window = Rc::new(window);
-    let hwnd = window.hwnd();
+    let hwnd = win::handle_of(&window);
+    if hwnd == 0 {
+        return Err("the window has no handle (phase needs X11, or XWayland in a Wayland session)".into());
+    }
     if !win::is_wine() {
         win::make_floating_popup(hwnd);
     }
@@ -859,7 +937,7 @@ fn run_gui(
     let init_script = format!(
         "Object.defineProperty(window,'__PHASE_SHELL__',{{value:Object.freeze({{version:'{VERSION}',host:'wry',backdrop:'{backdrop}',osBuild:{os_build},background:{background},shape:true}})}});{APP_GUARDS}"
     );
-    let webview = WebViewBuilder::new_with_web_context(&mut web_context)
+    let web = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_transparent(true)
         .with_initialization_script(init_script)
         .with_url(&page_url)
@@ -914,12 +992,18 @@ fn run_gui(
         .with_devtools(devtools)
         .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
         .with_focused(true)
-        .with_clipboard(true)
-        .with_theme(Theme::Light)
-        .with_browser_accelerator_keys(devtools)
-        .with_https_scheme(false)
-        .build(&*window)
-        .map_err(|e| format!("WebView2: {e}"))?;
+        .with_clipboard(true);
+    #[cfg(windows)]
+    let web = web.with_theme(wry::Theme::Light).with_browser_accelerator_keys(devtools).with_https_scheme(false);
+    #[cfg(not(target_os = "linux"))]
+    let webview = web.build(&*window).map_err(|e| format!("{WEB_ENGINE}: {e}"))?;
+    #[cfg(target_os = "linux")]
+    let webview = {
+        use tao::platform::unix::WindowExtUnix;
+        use wry::WebViewBuilderExtUnix;
+        let place = window.default_vbox().ok_or("window: nowhere to put the page")?;
+        web.build_gtk(place).map_err(|e| format!("{WEB_ENGINE}: {e}"))?
+    };
 
     // ── tray + hotkey ──
     let toggle_item = MenuItem::new("Göster / Gizle  ·  Show / Hide", true, None);
@@ -970,7 +1054,29 @@ fn run_gui(
             let _ = p.send_event(UserEvent::Hotkey(e));
         }));
     }
+    #[cfg(target_os = "linux")]
+    let by_desktop = win::wayland();
+    #[cfg(not(target_os = "linux"))]
+    let by_desktop = false;
+    #[cfg(target_os = "linux")]
+    if by_desktop {
+        // a Wayland desktop hands no keys to programs; it is asked for shortcuts instead
+        use phase_linux::portal::{shortcuts, trigger, Shortcut};
+        let want = vec![
+            Shortcut { id: "show", text: "Show or hide phase", keys: trigger(core::HOTKEY_CHAIN[0]) },
+            Shortcut { id: "talk", text: "Hold to talk to phase", keys: trigger(core::PTT_CHAIN[0]) },
+            Shortcut { id: "stop", text: "Stop phase", keys: trigger("ctrl+alt+esc") },
+        ];
+        let p = proxy.clone();
+        if let Err(e) = shortcuts(want, move |id, down| {
+            let _ = p.send_event(UserEvent::Shortcut(id.to_string(), down));
+        }) {
+            log::warn!("shortcuts: {e:#}");
+        }
+    }
     let (hotkeys, hotkey_id, hotkey_spec, ptt_id, ptt_spec) = match GlobalHotKeyManager::new() {
+        // (the names are for the page; which keys they really are is in the desktop's settings)
+        _ if by_desktop => (None, None, core::HOTKEY_CHAIN[0], None, core::PTT_CHAIN[0]),
         Ok(m) => {
             let (id, spec) = match register_hotkey(&m, &core::HOTKEY_CHAIN) {
                 Some((hk, spec)) => (Some(hk.id()), spec),
@@ -1002,7 +1108,7 @@ fn run_gui(
         e.set_app_info(json!({
             "shell": true, "hidden_from_model": true, "hotkey": hotkey_spec, "ptt_hotkey": ptt_spec, "os_build": os_build,
             "backdrop": backdrop, "exe": exe, "mcp_command": format!("\"{}\" mcp", exe.display()),
-            "background": background,
+            "background": background, "os": std::env::consts::OS,
         }));
         let h = e.hello();
         if let Some(p) = h.pointer("/settings/ui.hide_from_capture").and_then(Value::as_str) {
@@ -1118,7 +1224,7 @@ fn run_gui(
                         app.reveal(false);
                     }
                     if app.window.is_minimized() {
-                        win::show_window(app.hwnd, false);
+                        win::show_window(&app.window, false);
                     }
                 }
                 UserEvent::Summon => {
@@ -1164,25 +1270,20 @@ fn run_gui(
                     if Some(ev.id) == app.hotkey_id && ev.state == HotKeyState::Pressed {
                         app.toggle();
                     } else if Some(ev.id) == app.ptt_id {
-                        // hold to talk: the bar shows without taking the focus (the agent then
-                        // works on the app the user was in); the page records while held
-                        match ev.state {
-                            HotKeyState::Pressed if !app.ptt_down => {
-                                app.ptt_down = true;
-                                app.hide_pending = false;
-                                if !app.visible {
-                                    app.reveal(false);
-                                }
-                                app.dispatch("phase:ptt", json!({"down": true}));
-                            }
-                            HotKeyState::Released if app.ptt_down => {
-                                app.ptt_down = false;
-                                app.dispatch("phase:ptt", json!({"down": false}));
-                            }
-                            _ => {}
-                        }
+                        app.talk(ev.state == HotKeyState::Pressed);
                     }
                 }
+                #[cfg(target_os = "linux")]
+                UserEvent::Shortcut(id, down) => match (id.as_str(), down) {
+                    ("show", true) => app.toggle(),
+                    ("talk", d) => app.talk(d),
+                    ("stop", true) => {
+                        if let Some(e) = &app.engine {
+                            e.stop("shortcut");
+                        }
+                    }
+                    _ => {}
+                },
             },
             Event::WindowEvent { event, .. } => match event {
                 WindowEvent::CloseRequested => app.quit(control_flow),

@@ -30,6 +30,13 @@ pub fn run(fake: bool, standalone: bool) -> i32 {
         use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetPriorityClass, NORMAL_PRIORITY_CLASS};
         SetPriorityClass(GetCurrentProcess(), NORMAL_PRIORITY_CLASS);
     }
+    if !fake {
+        crate::platform::init_process();
+    }
+    crate::main_loop::run(move || work(fake, standalone))
+}
+
+fn work(fake: bool, standalone: bool) -> i32 {
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -95,12 +102,12 @@ pub(crate) async fn connect_app(autostart: bool) -> Result<TcpStream> {
         Err(e) => log::info!("{e:#}; starting phase in the background"),
     }
     spawn_background()?;
-    let deadline = Instant::now() + Duration::from_secs(6);
+    let deadline = Instant::now() + Duration::from_secs(if cfg!(windows) { 6 } else { 12 });
     loop {
         tokio::time::sleep(Duration::from_millis(150)).await;
         match try_pipe().await {
             Ok(s) => return Ok(s),
-            Err(e) if Instant::now() >= deadline => return Err(e.context("the app did not come up within 6 s")),
+            Err(e) if Instant::now() >= deadline => return Err(e.context("the app did not come up in time")),
             Err(_) => {}
         }
     }
@@ -155,7 +162,20 @@ fn spawn_background() -> Result<()> {
     }
     #[cfg(not(windows))]
     {
-        let child = std::process::Command::new(&exe)
+        // macOS asks whose child this is before it lets a program see the screen: started by Claude
+        // or a terminal, phase would need *their* permission. `open` makes it a program of its own.
+        #[cfg(target_os = "macos")]
+        if let Some(app) = exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")) {
+            let ok = std::process::Command::new("/usr/bin/open").arg("-g").arg(app).args(["--args", "--background"]).status().is_ok_and(|s| s.success());
+            if ok {
+                log::info!("started {} --background", app.display());
+                return Ok(());
+            }
+        }
+        let mut cmd = std::process::Command::new(&exe);
+        // the client may end and take its process group with it; the bar stays
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        let child = cmd
             .arg("--background")
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
@@ -199,6 +219,9 @@ async fn pipe_stdio(stream: TcpStream) -> Result<()> {
 
 async fn standalone_serve(fake: bool) -> Result<()> {
     let t0 = Instant::now();
+    if !fake {
+        crate::main_loop::need();
+    }
     let p = crate::platform::make(fake, !fake, !fake)?;
     let engine = Engine::new(EngineOptions {
         backend: p.backend,
