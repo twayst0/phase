@@ -28,6 +28,15 @@ target\release\phase.exe
 
 `ui/index.html` is in the repository, so you can leave the interface step out as long as you do not change `ui-src/`. If you do change it, commit both.
 
+On Linux (Debian, Ubuntu) and macOS:
+
+```bash
+sudo apt install libgtk-3-dev libwebkit2gtk-4.1-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev   # Linux only
+cargo build --release -p phase-app
+scripts/package/linux.sh target/release out     # .deb and archive
+scripts/package/mac.sh out                      # phase.app, for both kinds of Mac
+```
+
 From Linux, for Windows, with MinGW:
 
 ```bash

@@ -17,7 +17,10 @@ A tour through the code for people who want to change it. Numbers here are measu
 
 ```
 crates/phase-types    shared types and the traits Backend, Overlay, InputWatch
-crates/phase-win      Windows: capture, UI Automation, OCR, input, hooks, windows, the cursor
+crates/phase-draw     what every system shares: the cursor and its effects, running words, key names
+crates/phase-win      Windows: capture, UI Automation, OCR, input, hooks, windows
+crates/phase-linux    the same for Linux: X11, Wayland (compositor or portal), AT-SPI, Tesseract
+crates/phase-mac      the same for macOS: ScreenCaptureKit, Accessibility, Vision, event taps
 crates/phase-engine   everything that decides: commands, observe/act, safety, MCP, agents, skills
 crates/phase-app      phase.exe: the bar's window, tray, keys, local server, speech, command line
 ui-src/               the bar's page (Svelte 5 + TypeScript)
@@ -26,7 +29,7 @@ skills/               the built-in skills, embedded as well
 brand/                logo and icons
 ```
 
-`phase-engine` knows nothing of Windows. It speaks to the traits in `phase-types`, so it compiles and is tested on Linux with a simulated desktop. `phase-win` is the only crate with `unsafe` Windows calls for the desktop.
+`phase-engine` calls no operating system. It speaks to the traits in `phase-types`, so it is tested anywhere with a simulated desktop. Each platform crate is empty on the other systems and offers the same few functions: `init_process`, `backend`, `start_overlay`, `watch`. The numbers and mechanisms below are those of Windows, where phase began.
 
 ## One process, one engine
 
@@ -132,5 +135,7 @@ cargo run -p phase-app --bin phase -- engine --headless --fake
 ```
 
 The second line runs the engine with a simulated desktop on any system and prints `PHASE_READY` with a port and a token. Open `http://127.0.0.1:<port>/?t=<token>` to see the bar in a browser.
+
+`crates/phase-linux/examples/probe.rs` and the one in `phase-mac` try the real thing: they start a text editor, type, click, read back, move the window and look for the cursor. `scripts/ci/` has the desktops they run on in GitHub's machines. On your own computer they use your screen.
 
 `crates/phase-engine/tests/` has small stand-ins for the agent programs, so whole tasks are played through without a model.

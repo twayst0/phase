@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Linux and macOS.** The same phase: the bar, speech, its own cursor, the agents and the MCP server. New, tried by automatic tests on real desktops; what differs is in [docs/INSTALL.md](docs/INSTALL.md#linux).
+
 ## phase 1.1
 
 - **phase no longer opens with Windows by itself.** Switch it on in Settings → General if you want it. If phase 1 has already saved your settings, the switch stays where it was.

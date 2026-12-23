@@ -1,6 +1,6 @@
 # For coding agents
 
-phase is a Windows computer-use agent: Rust workspace plus a Svelte 5 page. Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before you change more than one file.
+phase is a computer-use agent for Windows, Linux and macOS: Rust workspace plus a Svelte 5 page. Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before you change more than one file.
 
 ## Commands
 
@@ -17,7 +17,9 @@ target/release/phase-cli selftest                           # MCP over stdio, si
 
 ## Rules of the code
 
-- `phase-engine` has no Windows calls. New abilities of the desktop go into the `Backend` trait (`phase-types`) with a default, then into `phase-win` and into the simulated desktop (`fake.rs`).
+- `phase-engine` calls no operating system. New abilities of the desktop go into the `Backend` trait (`phase-types`) with a default, then into `phase-win`, `phase-linux`, `phase-mac` and the simulated desktop (`fake.rs`).
+- What differs between systems (shortcuts, folders, names of programs) is in `phase-engine/src/os.rs`. The engine asks `Backend::name()`, never `cfg!`, so that every system is tested everywhere.
+- What is drawn on the screen is shared: `phase-draw`. The platform crates only bring the windows.
 - The hook procedures in `phase-win/src/win/hooks.rs` never block, allocate or log.
 - Every wait on another program has a timeout. Every long step checks `control`, so that `Esc` works.
 - stdout of `phase.exe mcp` carries only JSON-RPC. Log with `log::`, never `println!`.
@@ -32,7 +34,8 @@ target/release/phase-cli selftest                           # MCP over stdio, si
 - commit private data: names, messages, window titles, user folders, logs, screenshots of a real desktop. Invent examples;
 - add telemetry, an update check, or a network call that [docs/PRIVACY.md](docs/PRIVACY.md) does not name;
 - weaken a confirmation or the list of blocked apps to make a test pass;
-- run `phase-cli demo` or `selftest --real` on somebody's PC without asking: they use the real screen;
+- run `phase-cli demo`, `selftest --real` or the `probe` examples on somebody's PC without asking: they use the real screen;
+- let a test find an agent that is really installed (`no_real_agents` in the tests): it would work on the real screen;
 - publish, tag or push without being asked.
 
 ## Words

@@ -6,8 +6,8 @@
 </h1>
 
 <p align="center">
-  <b>Say what you want done on your Windows PC. phase does it on the screen, and you watch.</b><br>
-  Open source, one exe, no API key: it works with the Claude, ChatGPT or Google plan you already have.
+  <b>Say what you want done on your computer. phase does it on the screen, and you watch.</b><br>
+  Open source, for Windows, Linux and macOS, no API key: it works with the Claude, ChatGPT or Google plan you already have.
 </p>
 
 <p align="center">
@@ -33,7 +33,7 @@
 
 ## Install in 60 seconds
 
-Windows 10 or 11, 64-bit. No installer, no Python, no administrator rights.
+**Windows** 10 or 11, 64-bit. No installer, no Python, no administrator rights. (**Linux** and **macOS**: [below](#linux-and-macos).)
 
 1. Download [**phase-windows-x64.zip**](https://github.com/twayst0/phase/releases/latest/download/phase-windows-x64.zip) and unpack it into a folder of its own.
 2. Start `phase.exe`. The bar appears at the bottom of the screen. The exe is not signed, so Windows may ask once: **More info → Run anyway**. ([How to check the download first](docs/INSTALL.md#check-the-download).)
@@ -44,6 +44,18 @@ These work at once. For everything beyond, phase needs an agent: open **Settings
 `Ctrl+Shift+Space` shows and hides the bar. **`Esc` stops everything.** If phase should open when you sign in to Windows, switch that on in **Settings → General**.
 
 More ways, including a script that also updates and removes phase: [docs/INSTALL.md](docs/INSTALL.md).
+
+### Linux and macOS
+
+New, and so far tried by automatic tests on real desktops in GitHub's machines, not by many people. Please [say so](https://github.com/twayst0/phase/issues) when something does not work.
+
+| | Download | Then |
+|---|---|---|
+| **Ubuntu, Debian** (64-bit) | [phase-linux-x64.deb](https://github.com/twayst0/phase/releases/latest/download/phase-linux-x64.deb) | `sudo apt install ./phase-linux-x64.deb` |
+| **Other Linux** | [phase-linux-x64.tar.gz](https://github.com/twayst0/phase/releases/latest/download/phase-linux-x64.tar.gz) | unpack, `./install.sh` (no root) |
+| **macOS** 14 or newer | [phase-macos.zip](https://github.com/twayst0/phase/releases/latest/download/phase-macos.zip) | move `phase.app` to Applications; it is not notarised, so the first start needs a word to macOS |
+
+What each of them asks for, and what differs: [docs/INSTALL.md](docs/INSTALL.md#linux).
 
 ## Three real runs
 
@@ -202,7 +214,7 @@ phase has no server, no account and no telemetry. But parts of it use services y
 
 - **The agent sees your screen.** The elements on it and screenshots go to the provider of the agent you chose, under your plan with them. Sentences phase does itself are not sent there.
 - **Your voice goes to Google** (through Chrome) or Microsoft (through Edge), because they recognise speech best. For recognition on your PC, choose **Settings → Voice → Offline** (a download of about 200 MB, once).
-- **Answers that are read aloud** use a Microsoft online voice. *This computer* uses a voice of Windows, and nothing leaves the PC.
+- **Answers that are read aloud** use a Microsoft online voice. *This computer* uses a voice of your system, and nothing leaves the PC.
 
 Before it clicks a button such as *Send*, *Delete*, *Pay* or *Publish*, deletes something for good, or types into a password field, phase shows a card and waits for you. **A chat message that goes out with Enter gets no card**: ask for a message, and it is sent. phase does not work in password managers and crypto wallets at all. Still, the agent is a language model: it can misread a screen or fall for text on it. Watch it when it matters.
 
@@ -210,7 +222,8 @@ All of it, plainly: [docs/PRIVACY.md](docs/PRIVACY.md) · [SECURITY.md](SECURITY
 
 ## Limits
 
-- Windows only, and only the main monitor.
+- Only the main monitor.
+- Linux and macOS are new. On a Wayland desktop phase depends on what the desktop allows: [what works where](docs/INSTALL.md#wayland).
 - An agent needs about two seconds before its first word, in every turn. An unfamiliar task with many steps is therefore much slower than a built-in one.
 - Some browsers and most games show nothing of their pages to UI Automation. phase reads those by OCR, which is good at words and worse at tiny or decorated text.
 - The built-in ways through YouTube, Spotify and Discord understand Turkish sentences only, and expect the app in English or Turkish.

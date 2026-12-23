@@ -44,7 +44,7 @@ phase listens when you tap the microphone, hold the key, or have the wake word s
 
 ## Answers that are read aloud
 
-The *natural voice* is an online voice of Microsoft Edge: the text of the answer goes to Microsoft to be spoken. *This computer* uses a voice of Windows; nothing leaves the PC. Both can be switched off.
+The *natural voice* is an online voice of Microsoft Edge: the text of the answer goes to Microsoft to be spoken. *This computer* uses a voice of your system; nothing leaves the PC. Both can be switched off.
 
 ## What stays on your PC
 
@@ -60,6 +60,8 @@ The *natural voice* is an online voice of Microsoft Edge: the text of the answer
 | `%LOCALAPPDATA%\phase\voice\` | the offline speech model, if you downloaded it |
 | `Pictures\Screenshots\` | screenshots you asked for |
 
+On Linux `%APPDATA%\phase` is `~/.config/phase` and `%LOCALAPPDATA%\phase` is `~/.local/state/phase`; on macOS they are `~/Library/Application Support/phase` and `~/Library/Caches/phase`, with the logs in `~/Library/Logs/phase`. On a Wayland desktop there is one file more, `portal-token`: with it the desktop knows phase again and does not ask each time whether it may see the screen.
+
 **The logs contain what you said**, window titles, and names of elements phase clicked. They never leave your PC by themselves. Read them before you attach them to an issue.
 
 To forget everything, quit phase and delete both `phase` folders.
@@ -70,7 +72,7 @@ The bar is a web page that phase shows to itself. For that it listens on `127.0.
 
 ## Keyboard and mouse
 
-phase watches the keyboard and the mouse while it runs, for three things: `Esc` stops it; if you switch *Own cursor* off, your own input pauses it; and it counts key presses, without looking at which keys, so that *undo* does not undo something you typed. Keys are not recorded.
+phase watches the keyboard and the mouse while it runs, for three things: `Esc` stops it; if you switch *Own cursor* off, your own input pauses it; and it counts key presses, without looking at which keys, so that *undo* does not undo something you typed. Keys are not recorded. (Linux: through the X server, or from the input devices if your user may read them. macOS: through an event tap, which is what the Accessibility permission is for.)
 
 ## Questions
 

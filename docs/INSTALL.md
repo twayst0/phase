@@ -1,6 +1,8 @@
 # Install, update, remove
 
-phase runs on Windows 10 and 11, 64-bit. It needs no administrator rights and no installer. The window of the bar uses Microsoft's WebView2, which Windows 11 has and Windows 10 almost always has.
+phase runs on Windows 10 and 11, 64-bit, on [Linux](#linux) and on [macOS](#macos).
+
+On Windows it needs no administrator rights and no installer. The window of the bar uses Microsoft's WebView2, which Windows 11 has and Windows 10 almost always has.
 
 - [By hand](#by-hand)
 - [With the script](#with-the-script)
@@ -8,6 +10,8 @@ phase runs on Windows 10 and 11, 64-bit. It needs no administrator rights and no
 - [The first start](#the-first-start)
 - [Update](#update)
 - [Remove](#remove)
+- [Linux](#linux)
+- [macOS](#macos)
 - [Build it yourself](#build-it-yourself)
 
 ## By hand
@@ -114,6 +118,76 @@ By hand:
    - `%LOCALAPPDATA%\phase`: logs, browser profiles for speech, the offline speech model
 
 Screenshots you asked for stay in `Pictures\Screenshots`.
+
+## Linux
+
+64-bit Intel/AMD, with GTK 3 and WebKitGTK 4.1 (Ubuntu 22.04, Debian 12, Fedora 38 and newer have them).
+
+**Ubuntu, Debian and relatives:**
+
+```bash
+sudo apt install ./phase-linux-x64.deb
+```
+
+That also brings what phase likes to have: Tesseract (reads text in programs that do not describe themselves), a voice, the PipeWire part of GStreamer. For Turkish text add `tesseract-ocr-tur`, for other languages the package of theirs.
+
+**Everything else:** unpack `phase-linux-x64.tar.gz` and run `./install.sh`. It copies phase to `~/.local/lib/phase`, makes a menu entry, says which libraries are missing, and needs no root. `./install.sh --remove` takes it out again.
+
+To listen through the browser phase needs Google Chrome or Microsoft Edge as an ordinary package; one from Snap or Flatpak cannot be used, and Chromium has no speech recognition. Without them there is the offline model.
+
+`phase-cli doctor` says what is there and what is missing.
+
+### X11
+
+Everything works: phase sees the screen, windows and elements, has its own cursor, and leaves its bar out of its own pictures. phase switches on the desktop's accessibility service if it is off, because browsers describe their pages only then. Programs that were already open may have to be started again.
+
+### Wayland
+
+Wayland keeps programs apart, so phase has to ask the desktop. What it gets differs:
+
+| | Screen and input | Where windows are | Shortcuts everywhere |
+|---|---|---|---|
+| **GNOME** | asks you once | not told: phase reads the screen as a picture | from GNOME 48 on |
+| **KDE Plasma** | asks you once | yes | yes |
+| **Sway** and relatives | directly | yes | set them in the desktop's own configuration |
+| **Hyprland** | directly | yes | with its portal |
+
+- The bar and the cursor are X11 windows and need XWayland, which nearly every desktop has.
+- `Esc` stops the agent only while the bar is in front. The shortcut *Stop phase* (`Ctrl+Alt+Esc`) works everywhere if the desktop offers shortcuts. If your user may read input devices (group `input`), `Esc` works everywhere, too.
+- phase's bar can be seen in its own pictures there; phase paints over it.
+
+If you may choose, log in with an X11 session ("on Xorg"): phase works best there.
+
+**Tested:** by automatic runs on Ubuntu 24.04 with Xfce on X11 and with Sway on Wayland. GNOME, KDE and Hyprland are written after their documentation and were not tried yet.
+
+### Your data on Linux
+
+`~/.config/phase` (settings, skills), `~/.local/state/phase` (logs, browser profiles, the offline model, the permission Wayland gave).
+
+## macOS
+
+macOS 14 or newer, Intel or Apple silicon.
+
+1. Unpack `phase-macos.zip` and move `phase.app` to **Applications**.
+2. Open it. phase has no certificate from Apple, so macOS refuses the first time. Go to **System Settings → Privacy & Security**, scroll down, choose **Open Anyway**.
+3. macOS asks for two permissions, both under **Privacy & Security**: **Accessibility** (to click and type, and to know what is in a window) and **Screen & System Audio Recording** (to see the screen). Switch phase on in both, then start it again. The microphone is asked for when you talk.
+
+After an update macOS may ask for the permissions again: without a certificate it takes the new version for another program. If a switch is on and phase still says it is missing, remove phase from the list with the minus button and add it again.
+
+For terminals and MCP clients the program is `/Applications/phase.app/Contents/MacOS/phase`:
+
+```bash
+/Applications/phase.app/Contents/MacOS/phase-cli doctor
+/Applications/phase.app/Contents/MacOS/phase-cli connect claude-code --write
+```
+
+The keys are the same as on Windows, with Control and Option. The offline speech model needs `brew install whisper-cpp`.
+
+**Tested:** by automatic runs on Macs with Intel processors. Apple silicon is built the same way and was not tried yet.
+
+### Your data on macOS
+
+`~/Library/Application Support/phase` (settings, skills), `~/Library/Caches/phase` (browser profiles, the offline model), `~/Library/Logs/phase`.
 
 ## Build it yourself
 

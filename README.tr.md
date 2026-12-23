@@ -6,8 +6,8 @@
 </h1>
 
 <p align="center">
-  <b>Windows bilgisayarında ne yapılacağını söyle; phase ekranda yapsın, sen izle.</b><br>
-  Açık kaynak, tek exe, API anahtarı istemez: elindeki Claude, ChatGPT ya da Google aboneliğiyle çalışır.
+  <b>Bilgisayarında ne yapılacağını söyle; phase ekranda yapsın, sen izle.</b><br>
+  Açık kaynak; Windows, Linux ve macOS için. API anahtarı istemez: elindeki Claude, ChatGPT ya da Google aboneliğiyle çalışır.
 </p>
 
 <p align="center">
@@ -33,7 +33,7 @@
 
 ## Bir dakikada kurulum
 
-Windows 10 ya da 11, 64 bit. Kurulum programı yok, Python yok, yönetici izni gerekmez.
+**Windows** 10 ya da 11, 64 bit. Kurulum programı yok, Python yok, yönetici izni gerekmez. (**Linux** ve **macOS** [aşağıda](#linux-ve-macos).)
 
 1. [**phase-windows-x64.zip**](https://github.com/twayst0/phase/releases/latest/download/phase-windows-x64.zip) dosyasını indir, kendine ait bir klasöre çıkar.
 2. `phase.exe`'yi aç. Ekranın altında çubuk belirir. Exe imzalı olmadığı için Windows bir kez sorabilir: **Ek bilgi → Yine de çalıştır**. ([Önce indirdiğini doğrulamak istersen](docs/INSTALL.md#check-the-download), İngilizce.)
@@ -44,6 +44,18 @@ Bunlar hemen çalışır. Daha fazlası için phase'in bir ajana ihtiyacı var: 
 `Ctrl+Shift+Space` çubuğu gösterir ve gizler. **`Esc` her şeyi durdurur.** Bilgisayar açılınca phase de açılsın istersen **Ayarlar → Genel**'den aç.
 
 Güncellemeyi ve kaldırmayı da yapan betik ve öbür yollar: [docs/INSTALL.md](docs/INSTALL.md) (İngilizce).
+
+### Linux ve macOS
+
+Yeni. Şimdiye kadar GitHub'ın makinelerindeki gerçek masaüstlerinde otomatik testlerle denendi, çok kişi tarafından kullanılmadı. Çalışmayan bir şey olursa [haber ver](https://github.com/twayst0/phase/issues).
+
+| | İndir | Sonra |
+|---|---|---|
+| **Ubuntu, Debian** (64 bit) | [phase-linux-x64.deb](https://github.com/twayst0/phase/releases/latest/download/phase-linux-x64.deb) | `sudo apt install ./phase-linux-x64.deb` |
+| **Diğer Linux'lar** | [phase-linux-x64.tar.gz](https://github.com/twayst0/phase/releases/latest/download/phase-linux-x64.tar.gz) | çıkar, `./install.sh` (root gerekmez) |
+| **macOS** 14 ya da yenisi | [phase-macos.zip](https://github.com/twayst0/phase/releases/latest/download/phase-macos.zip) | `phase.app`'i Uygulamalar'a taşı; Apple onaylı olmadığı için ilk açılışta macOS'a izin vermen gerekir |
+
+Hangisi hangi izni ister, ne farklıdır: [docs/INSTALL.md](docs/INSTALL.md#linux) (İngilizce).
 
 ## Üç gerçek deneme
 
@@ -202,7 +214,7 @@ phase'in sunucusu, hesabı ve kullanım takibi yok. Ama bazı parçaları dışa
 
 - **Ajan ekranını görür.** Ekrandaki öğeler ve ekran görüntüleri, seçtiğin ajanın sağlayıcısına gider; onunla olan aboneliğinin koşulları geçerlidir. phase'in kendi yaptığı cümleler oraya gitmez.
 - **Sesin Google'a** (Chrome üzerinden) ya da Microsoft'a (Edge üzerinden) gider, çünkü konuşmayı en iyi onlar tanıyor. Tanıma bilgisayarında kalsın istersen: **Ayarlar → Ses → Çevrimdışı** (bir kerelik, yaklaşık 200 MB indirme).
-- **Sesli okunan cevaplar** Microsoft'un çevrimiçi sesiyle okunur. *Bilgisayarın sesi* seçeneği Windows'un kendi sesini kullanır, dışarı hiçbir şey gitmez.
+- **Sesli okunan cevaplar** Microsoft'un çevrimiçi sesiyle okunur. *Bilgisayarın sesi* seçeneği sisteminin kendi sesini kullanır, dışarı hiçbir şey gitmez.
 
 phase *Gönder*, *Sil*, *Öde*, *Yayınla* gibi bir düğmeye basmadan, bir şeyi kalıcı silmeden ya da parola alanına yazmadan önce kart gösterir ve seni bekler. **Enter ile giden sohbet mesajında kart çıkmaz**: mesaj yazmasını istersen gönderir. Parola yöneticilerinde ve kripto cüzdanlarında hiç çalışmaz. Yine de ajan bir dil modeli: ekranı yanlış okuyabilir, oradaki bir yazıya kanabilir. Önemli işlerde başında dur.
 
@@ -210,7 +222,8 @@ Hepsi, açık açık: [docs/PRIVACY.md](docs/PRIVACY.md) · [SECURITY.md](SECURI
 
 ## Sınırları
 
-- Yalnızca Windows'ta ve yalnızca ana ekranda çalışır.
+- Yalnızca ana ekranda çalışır.
+- Linux ve macOS yeni. Wayland masaüstlerinde phase, masaüstünün izin verdiği kadarını yapabilir: [nerede ne çalışır](docs/INSTALL.md#wayland) (İngilizce).
 - Ajan her turda ilk sözünden önce yaklaşık iki saniye düşünür. Çok adımlı, tanıdık olmayan bir iş bu yüzden hazır bildiklerinden çok daha yavaştır.
 - Bazı tarayıcılar ve oyunların çoğu sayfalarını UI Automation'a göstermez. phase onları OCR ile okur; sözcüklerde iyidir, çok küçük ya da süslü yazılarda zorlanır.
 - YouTube, Spotify ve Discord'daki hazır yollar Türkçe cümleleri anlar ve uygulamanın Türkçe ya da İngilizce olmasını bekler.
