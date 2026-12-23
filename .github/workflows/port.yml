@@ -1,0 +1,61 @@
+name: Linux and macOS
+
+on:
+  push:
+    branches: [linux-macos]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: port-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe-mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: What a program may do here
+        run: |
+          sw_vers; uname -m
+          cat > p.swift <<'S'
+          import Cocoa
+          import ApplicationServices
+          print("AX trusted:", AXIsProcessTrusted())
+          print("screen capture:", CGPreflightScreenCaptureAccess())
+          print("post events:", CGPreflightPostEventAccess(), "listen:", CGPreflightListenEventAccess())
+          for s in NSScreen.screens { print("screen", s.frame, "visible", s.visibleFrame, "scale", s.backingScaleFactor) }
+          let to = CGPoint(x: 333, y: 222)
+          CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: to, mouseButton: .left)?.post(tap: .cghidEventTap)
+          usleep(200000)
+          print("cursor now:", CGEvent(source: nil)!.location)
+          let app = NSWorkspace.shared.frontmostApplication
+          print("front:", app?.localizedName ?? "-", app?.processIdentifier ?? 0)
+          let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: CGEventMask(1 << CGEventType.keyDown.rawValue), callback: { _, _, e, _ in Unmanaged.passUnretained(e) }, userInfo: nil)
+          print("event tap:", tap != nil)
+          S
+          swiftc p.swift -o p 2>&1 | grep -v warning | head; ./p
+          open -a TextEdit; sleep 4
+          osascript -e 'tell application "System Events" to get name of every window of process "TextEdit"' || true
+          osascript -e 'tell application "System Events" to count UI elements of window 1 of process "TextEdit"' || true
+          screencapture -x shot.png; ls -l shot.png; sips -g pixelWidth -g pixelHeight shot.png | tail -2
+          ls /Applications | tr '\n' ',' ; echo
+      - uses: actions/upload-artifact@v7
+        with:
+          name: probe-${{ matrix.os }}
+          path: shot.png
+          retention-days: 2
+  probe-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: What can be installed
+        run: |
+          sudo apt-get update -qq
+          apt-cache policy libwebkit2gtk-4.1-dev gnome-shell mutter kwin-wayland sway labwc tesseract-ocr tesseract-ocr-tur gstreamer1.0-pipewire at-spi2-core xdg-desktop-portal-gnome google-chrome-stable | grep -E '^[a-z]|Candidate'
+          which google-chrome chromium firefox microsoft-edge || true
