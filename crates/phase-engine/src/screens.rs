@@ -329,7 +329,9 @@ impl Engine {
                         b.window_op(&sel, WinOp::Maximize)?;
                     }
                     std::thread::sleep(Duration::from_millis(60));
+                    let was = r;
                     r = b.window_rect(w.hwnd).unwrap_or(r);
+                    log::info!("monitors: “{}” goes to monitor {n}: {was:?} → {r:?}{}", w.process, if big { " (maximised)" } else { "" });
                 }
                 w.rect = r;
                 Ok(Some(w))

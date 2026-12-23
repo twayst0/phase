@@ -5,12 +5,18 @@ name: Real desktops
 
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: What to run
+        type: choice
+        options: [all, linux, mac, windows, packages]
+        default: all
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktops-${{ github.ref }}
+  group: desktops-${{ github.ref }}-${{ inputs.only }}
   cancel-in-progress: true
 
 env:
@@ -19,6 +25,7 @@ env:
 jobs:
   linux:
     name: Linux on real desktops
+    if: contains(fromJSON('["all", "linux"]'), inputs.only)
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -29,7 +36,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-            gstreamer1.0-pipewire tesseract-ocr tesseract-ocr-tur xvfb xfwm4 xfce4-panel mousepad at-spi2-core dbus-x11 x11-utils x11-xserver-utils \
+            gstreamer1.0-pipewire tesseract-ocr tesseract-ocr-tur xvfb xfwm4 openbox xcompmgr xfce4-panel mousepad at-spi2-core dbus-x11 x11-utils x11-xserver-utils \
             sway xwayland grim imagemagick fonts-dejavu fonts-noto-cjk libgail-common libatk-adaptor espeak-ng >/dev/null
       - name: Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
@@ -47,7 +54,8 @@ jobs:
         run: SHOT=/tmp/bar-x11.png bash scripts/ci/x11.sh bash scripts/ci/app.sh target/debug
       - name: X11, two monitors
         if: ${{ !cancelled() }}
-        run: TWO=1 bash scripts/ci/x11.sh python3 scripts/ci/monitors.py target/debug/phase /tmp/two-monitors mousepad mousepad
+        # (its own settings: an editor that is ended with its desktop asks about that the next time)
+        run: XDG_CONFIG_HOME=$(mktemp -d) XDG_DATA_HOME=$(mktemp -d) TWO=1 bash scripts/ci/x11.sh python3 scripts/ci/monitors.py target/debug/phase /tmp/two-monitors mousepad mousepad
       - name: Wayland, the parts
         if: ${{ !cancelled() }}
         run: bash scripts/ci/sway.sh ./target/debug/examples/probe
@@ -65,6 +73,7 @@ jobs:
 
   mac:
     name: macOS (${{ matrix.os }})
+    if: contains(fromJSON('["all", "mac"]'), inputs.only)
     strategy:
       fail-fast: false
       matrix:
@@ -135,7 +144,8 @@ jobs:
           retention-days: 3
 
   windows:
-    name: Windows is as it was
+    name: Windows on a real desktop
+    if: contains(fromJSON('["all", "windows"]'), inputs.only)
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -170,6 +180,7 @@ jobs:
 
   package:
     name: Packages (${{ matrix.os }})
+    if: contains(fromJSON('["all", "packages"]'), inputs.only)
     strategy:
       fail-fast: false
       matrix:
