@@ -225,6 +225,10 @@ impl Reader {
     }
 
     fn focused(&self) -> Option<Element> {
+        // the bar's own page would have to be asked through the main thread; it is no news
+        if windows::own_in_front() {
+            return None;
+        }
         let el = ax::element(&self.system, "AXFocusedUIElement")?;
         let n = self.node(&el)?;
         Some(self.element(&el, &n, false, ""))

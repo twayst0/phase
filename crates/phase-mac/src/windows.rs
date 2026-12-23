@@ -127,10 +127,62 @@ pub fn pid_of_bundle(id: &str) -> Option<i32> {
 
 /// The program that has the keyboard. (NSWorkspace knows it only where a main loop runs.)
 fn front_pid() -> Option<i32> {
-    let app = ax::element(&ax::system(), "AXFocusedApplication")?;
-    let mut pid = 0i32;
-    let e = unsafe { app.pid(std::ptr::NonNull::from(&mut pid)) };
-    (e == objc2_application_services::AXError::Success && pid > 0).then_some(pid)
+    let by_ax = || {
+        let app = ax::element(&ax::system(), "AXFocusedApplication")?;
+        let mut pid = 0i32;
+        let e = unsafe { app.pid(std::ptr::NonNull::from(&mut pid)) };
+        (e == objc2_application_services::AXError::Success && pid > 0).then_some(pid)
+    };
+    by_ax().or_else(front_by_process_manager)
+}
+
+/// The old Process Manager still knows it, from any thread and without a loop.
+fn front_by_process_manager() -> Option<i32> {
+    #[repr(C)]
+    #[derive(Default)]
+    struct Psn {
+        high: u32,
+        low: u32,
+    }
+    type Front = unsafe extern "C" fn(*mut Psn) -> i32;
+    type PidOf = unsafe extern "C" fn(*const Psn, *mut i32) -> i32;
+    static AT: OnceLock<(usize, usize)> = OnceLock::new();
+    let (front, pid_of) = *AT.get_or_init(|| unsafe {
+        (libc::dlsym(libc::RTLD_DEFAULT, c"GetFrontProcess".as_ptr()) as usize, libc::dlsym(libc::RTLD_DEFAULT, c"GetProcessPID".as_ptr()) as usize)
+    });
+    if front == 0 || pid_of == 0 {
+        return None;
+    }
+    let (front, pid_of): (Front, PidOf) = unsafe { (std::mem::transmute::<usize, Front>(front), std::mem::transmute::<usize, PidOf>(pid_of)) };
+    let (mut p, mut pid) = (Psn::default(), 0i32);
+    (unsafe { front(&mut p) == 0 && pid_of(&p, &mut pid) == 0 } && pid > 0).then_some(pid)
+}
+
+/// Is phase itself in front (its bar has the keyboard)?
+pub fn own_in_front() -> bool {
+    front_pid() == Some(std::process::id() as i32)
+}
+
+/// For the probe: what the system says about an app and its surroundings, in plain lines.
+pub fn explain(pid: i32) -> Vec<String> {
+    let app = ax::app(pid);
+    let mut v = vec![format!(
+        "keyboard: by Accessibility {:?}, by Process Manager {:?}, by NSWorkspace {:?}",
+        ax::element(&ax::system(), "AXFocusedApplication").map(|a| {
+            let mut p = 0i32;
+            let _ = unsafe { a.pid(std::ptr::NonNull::from(&mut p)) };
+            format!("{p} {}", app_name(p))
+        }),
+        front_by_process_manager().map(|p| format!("{p} {}", app_name(p))),
+        objc2_app_kit::NSWorkspace::sharedWorkspace().frontmostApplication().map(|a| format!("{} {}", a.processIdentifier(), app_name(a.processIdentifier()))),
+    )];
+    for a in ["AXRole", "AXWindows", "AXFocusedWindow", "AXMainWindow", "AXFrontmost", "AXFocusedUIElement"] {
+        v.push(format!("{pid} {}: {a} → {}", app_name(pid), ax::answer(&app, a)));
+    }
+    for s in ask(CGWindowListOption::OptionOnScreenOnly, 0).iter().take(14) {
+        v.push(format!("on screen: {} {} “{}” layer {} {:?}", s.pid, app_name(s.pid), s.title, s.layer, sys::to_rect(s.frame)));
+    }
+    v
 }
 
 // ───────────────────────────── the list ─────────────────────────────

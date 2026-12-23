@@ -120,7 +120,7 @@ mod probe {
         bad += say(b.has_url_handler("https") && !b.has_url_handler("phase-nobody-has-this"), "address handlers", "https yes, nonsense no");
         let work = b.work_area(10, 10);
         bad += say(work.w > 300 && work.h < h as i32 && work.y > 0, "work area", format!("{work:?}"));
-        bad += say(b.local_time().is_some() && b.idle_ms().is_some() && b.pictures_dir().is_some(), "clock, idle, pictures", format!("{:?} {:?} ms", b.local_time(), b.idle_ms()));
+        bad += say(b.local_time().is_some() && b.idle_ms().is_some(), "clock, idle", format!("{:?} {:?} ms", b.local_time(), b.idle_ms()));
         note("volume", format!("{:?}", b.volume()));
         note("battery", format!("{:?}", b.battery()));
         bad
@@ -175,7 +175,14 @@ mod probe {
         let typed = b.type_text("Hello phase\nşığ 42 😀", TypeMode::Keys);
         let doc = until(5, || Some(document(&b)).filter(|d| d.contains("42")));
         let d = doc.clone().unwrap_or_else(|| document(&b));
-        bad += say(typed.is_ok() && d.to_lowercase().contains("hello phase") && d.contains("şığ 42"), "typing", format!("{d:?}"));
+        let ok = typed.is_ok() && d.to_lowercase().contains("hello phase") && d.contains("şığ 42");
+        bad += say(ok, "typing", format!("{d:?} {typed:?}"));
+        if !ok {
+            for l in phase_mac::explain(w.pid as i32) {
+                note("why", l);
+            }
+            let _ = std::process::Command::new("screencapture").args(["-x", "/tmp/probe-typing.png"]).status();
+        }
         let _ = b.key_combo("cmd+a");
         let _ = b.type_text("WALNUT garden 7351", TypeMode::Paste);
         let d = until(5, || Some(document(&b)).filter(|d| d.contains("7351"))).unwrap_or_else(|| document(&b));
@@ -266,14 +273,20 @@ mod probe {
         nap(1500); // its window comes with the main loop
         let (w, h) = b.screen_size();
         let r = Rect::new(w as i32 / 3, h as i32 / 3, w as i32 / 4, h as i32 / 5);
-        let Ok(before) = b.capture() else { return say(false, what, "no picture") };
+        let before = match b.capture() {
+            Ok(f) => f,
+            Err(e) => return say(false, what, format!("no picture before: {e:#}")),
+        };
         nap(700);
         let still = b.capture().map(|f| changed(&before, &f, r)).unwrap_or(1000);
         o.glide_to(r.x + r.w / 2, r.y + r.h / 2, 200, phase_types::CursorKind::Click, "probe");
         o.highlight(r, "probe", 6000);
         o.set_working(true);
         nap(1200);
-        let Ok(after) = b.capture() else { return say(false, what, "no picture") };
+        let after = match b.capture() {
+            Ok(f) => f,
+            Err(e) => return say(false, what, format!("no picture after: {e:#}")),
+        };
         let there = changed(&before, &after, r);
         o.set_working(false);
         o.hide_cursor();

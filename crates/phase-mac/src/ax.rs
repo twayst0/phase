@@ -36,6 +36,21 @@ pub fn value(el: &AXUIElement, name: &str) -> Option<CFRetained<CFType>> {
     (e == AXError::Success).then_some(v)
 }
 
+/// For the probe: what comes back, or which error.
+pub fn answer(el: &AXUIElement, name: &str) -> String {
+    let mut v: *const CFType = std::ptr::null();
+    let e = unsafe { el.copy_attribute_value(&CFString::from_str(name), NonNull::from(&mut v)) };
+    let v = NonNull::new(v as *mut CFType).map(|p| unsafe { CFRetained::from_raw(p) });
+    match v {
+        Some(v) if e == AXError::Success => as_text(&v).unwrap_or_else(|| match as_elements(&v).len() {
+            0 if v.downcast_ref::<CFArray>().is_some() => "an empty list".into(),
+            0 => "something".into(),
+            n => format!("{n} elements"),
+        }),
+        _ => format!("error {}", e.0),
+    }
+}
+
 pub fn text(el: &AXUIElement, name: &str) -> Option<String> {
     as_text(&*value(el, name)?)
 }

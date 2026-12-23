@@ -19,7 +19,9 @@ sleep 3
 shot=${SHOT:-/tmp/phase-bar.png}
 "$(dirname "$0")/shot.sh" "$shot" && echo "  picture: $shot"
 "$bin/phase" selftest --real; say $? "an MCP client reaches the running phase"
-timeout 20 "$bin/phase"; say $? "a second start ends at once"
+"$bin/phase" & second=$!
+for _ in $(seq 100); do kill -0 $second 2>/dev/null || break; sleep 0.2; done
+! kill -0 $second 2>/dev/null; say $? "a second start ends at once"
 kill -0 $pid 2>/dev/null; say $? "… and the first one lives on"
 kill -TERM $pid 2>/dev/null
 for _ in $(seq 40); do kill -0 $pid 2>/dev/null || break; sleep 0.2; done
