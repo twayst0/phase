@@ -1,0 +1,13 @@
+[package]
+name = "phase-mac"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "phase: macOS platform layer"
+
+[dependencies]
+phase-types.workspace = true
+phase-draw.workspace = true
+anyhow.workspace = true
+log.workspace = true
+parking_lot.workspace = true

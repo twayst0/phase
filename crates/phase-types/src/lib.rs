@@ -136,9 +136,14 @@ pub enum TypeMode {
     Paste,
 }
 
-/// The Windows platform. Implemented by `phase_win::WinBackend` and by the engine's fake backend.
+/// The desktop. Implemented by `phase-win`, `phase-linux`, `phase-mac` and the engine's fake one.
+///
+/// Handles (`hwnd`) are whatever the system names a window by, as a number: HWND, an X11 window id,
+/// a CGWindowID. "Physical pixels" on macOS: points × the main display's backing scale.
 pub trait Backend: Send + Sync {
-    /// "windows" | "fake"
+    /// "windows" | "linux" | "macos" | "fake" (the simulated desktop behaves like Windows). The
+    /// engine picks its shortcut keys, folders and words by this, never by `cfg!`: its tests run on
+    /// every system.
     fn name(&self) -> &'static str;
     /// "dxgi" | "gdi" | "fake"
     fn capture_kind(&self) -> &'static str;
@@ -276,6 +281,24 @@ pub trait Backend: Send + Sync {
     /// v1.5: a picture (top-down BGRA) onto the clipboard, as programs paste it.
     fn clipboard_set_image(&self, _w: u32, _h: u32, _bgra: &[u8]) -> anyhow::Result<()> {
         anyhow::bail!("pictures on the clipboard are not supported by the {} backend", self.name())
+    }
+    /// Installed applications: (the name people read, what [`Backend::launch`] takes). Empty on
+    /// Windows, where the engine reads the Start menu itself.
+    fn apps(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+    /// Start an application from [`Backend::apps`], or bring its window to the front.
+    fn launch(&self, _id: &str) -> anyhow::Result<()> {
+        anyhow::bail!("starting apps by id is not supported by the {} backend", self.name())
+    }
+    /// Set the system volume (percent). Not supported: the engine presses the volume keys.
+    fn set_volume(&self, _pct: u8) -> anyhow::Result<()> {
+        anyhow::bail!("not supported")
+    }
+    /// What keeps phase from working here and what the user can do about it, one sentence each: a
+    /// permission that is not granted, a session type that hides something. Empty = all is well.
+    fn missing(&self) -> Vec<String> {
+        Vec::new()
     }
     /// v1.5: the user's Pictures folder (wherever it was moved to).
     fn pictures_dir(&self) -> Option<std::path::PathBuf> {

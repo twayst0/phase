@@ -18,7 +18,7 @@ path = "src/cli_main.rs"
 default = ["real"]
 # real = the actual engine (phase-engine) and Windows platform layer (phase-win).
 # Build with --no-default-features to use the in-crate stubs (development while those crates are in progress).
-real = ["dep:phase-engine", "dep:phase-win"]
+real = ["dep:phase-engine", "dep:phase-win", "dep:phase-linux", "dep:phase-mac"]
 
 [dependencies]
 phase-types.workspace = true
@@ -56,6 +56,12 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+phase-linux = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+phase-mac = { workspace = true, optional = true }
 
 [build-dependencies]
 embed-resource = "3"
