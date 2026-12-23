@@ -3,6 +3,7 @@
 
 use crate::shell_core::{Insets, Rect, RegionRect};
 use gtk::prelude::*;
+use parking_lot::Mutex;
 use phase_linux::{bar, x};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -28,8 +29,29 @@ pub fn handle_of(w: &Window) -> isize {
     }
 }
 
+/// Where the bar belongs. A window manager has ideas of its own about a window that has just come
+/// up; it is told again.
+static PLACE: Mutex<Option<(isize, i32, i32)>> = Mutex::new(None);
+
+fn insist() {
+    let _ = std::thread::Builder::new().name("phase-place".into()).spawn(|| {
+        for ms in [40, 80, 160, 320] {
+            std::thread::sleep(Duration::from_millis(ms));
+            let Some((h, x, y)) = *PLACE.lock() else { return };
+            if outer_pos(h).is_some_and(|p| p != (x, y)) {
+                bar::move_to(h, x, y);
+            }
+        }
+    });
+}
+
 pub fn show_window(w: &Window, activate: bool) {
     let g = w.gtk_window();
+    if let Some((_, x, y)) = *PLACE.lock() {
+        // a place the program asks for is respected by most
+        let k = w.scale_factor().max(1.0);
+        g.move_((x as f64 / k).round() as i32, (y as f64 / k).round() as i32);
+    }
     if w.is_minimized() {
         w.set_minimized(false);
     }
@@ -44,6 +66,7 @@ pub fn show_window(w: &Window, activate: bool) {
     if activate {
         g.present();
     }
+    insist();
 }
 
 /// Pixels per CSS pixel of the bar's page.
@@ -115,13 +138,16 @@ pub fn outer_pos(h: isize) -> Option<(i32, i32)> {
 }
 
 pub fn move_to(h: isize, p: (i32, i32)) -> bool {
+    *PLACE.lock() = Some((h, p.0, p.1));
     bar::move_to(h, p.0, p.1)
 }
 
 /// The place only: a window's size belongs to GTK, which would set its own again. `false` tells
 /// the caller to ask GTK for it.
 pub fn set_outer_rect(h: isize, r: Rect) -> bool {
-    bar::move_to(h, r.x, r.y);
+    move_to(h, (r.x, r.y));
+    // some window managers keep the middle or the bottom where it was when the size changes
+    insist();
     false
 }
 

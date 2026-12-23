@@ -32,6 +32,8 @@ jobs:
       - name: Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - name: Build
         run: cargo build -p phase-linux --example probe && cargo build -p phase-app
       - name: Tests
@@ -71,6 +73,8 @@ jobs:
       - name: Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - name: Build
         run: cargo build -p phase-mac --example probe && cargo build -p phase-app
       - name: Tests
@@ -107,6 +111,8 @@ jobs:
       - name: Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - name: Linux
         if: runner.os == 'Linux'
         run: |

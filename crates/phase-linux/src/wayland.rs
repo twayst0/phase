@@ -56,6 +56,30 @@ fn scaled(r: Rect, k: f64) -> Rect {
     Rect::new(f(r.x), f(r.y), f(r.w), f(r.h))
 }
 
+/// phase's own browser windows for listening and speaking (the titles of their pages).
+pub(crate) fn is_helper(title: &str) -> bool {
+    ["phase-stt", "phase-tts"].iter().any(|t| title.starts_with(t))
+}
+
+/// Sway and Hyprland decide themselves what is seen of an X11 window; they are asked to put the
+/// helper out of sight: transparent, in the last corner.
+pub(crate) fn put_away(title: &str) {
+    let (w, h) = (x::screen_size().0 as i32 - 1, x::screen_size().1 as i32 - 1);
+    match desktop() {
+        Desktop::Sway => {
+            let safe: String = title.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+            tell("swaymsg", &[&format!("[title=\"^{safe}\"] floating enable, border none, opacity 0, sticky enable, move absolute position {w} {h}")]);
+        }
+        Desktop::Hyprland => {
+            for d in [format!("setfloating title:^{title}"), format!("pin title:^{title}"), format!("movewindowpixel exact {w} {h},title:^{title}")] {
+                let (a, b) = d.split_once(' ').unwrap_or((&d, ""));
+                tell("hyprctl", &["dispatch", a, b]);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn is_phase(pid: u32) -> bool {
     pid == std::process::id()
 }
@@ -73,9 +97,10 @@ pub fn sway_windows(tree: &Value) -> Vec<(WindowInfo, Inset)> {
         if leaf {
             let (r, inner) = (&v["rect"], &v["window_rect"]);
             let n = |v: &Value, k: &str| v[k].as_i64().unwrap_or(0) as i32;
-            let rect = Rect::new(n(r, "x"), n(r, "y"), n(r, "width"), n(r, "height"));
-            // Sway draws borders and a title around it
-            let (il, it, iw, ih) = (n(inner, "x"), n(inner, "y"), n(inner, "width"), n(inner, "height"));
+            // Sway draws borders and a title around it; the title is not in `rect`
+            let bar = n(&v["deco_rect"], "height").max(0);
+            let rect = Rect::new(n(r, "x"), n(r, "y") - bar, n(r, "width"), n(r, "height") + bar);
+            let (il, it, iw, ih) = (n(inner, "x"), n(inner, "y") + bar, n(inner, "width"), n(inner, "height"));
             let inset = if iw > 0 && ih > 0 { (il, (rect.w - il - iw).max(0), it, (rect.h - it - ih).max(0)) } else { (0, 0, 0, 0) };
             let w = WindowInfo {
                 hwnd: v["id"].as_i64().unwrap_or(0) as isize,
@@ -282,7 +307,7 @@ pub fn list(a: &A11y, limit: usize) -> Vec<WindowInfo> {
         Desktop::Kde => kde_windows(&kwin::list(), number_of).into_iter().map(|(_, mut w)| { w.rect = scaled(w.rect, k); w }).collect(),
         _ => of_frames(a.frames(), k),
     };
-    v.retain(|w| !is_phase(w.pid) && !w.title.is_empty());
+    v.retain(|w| !is_phase(w.pid) && !w.title.is_empty() && !is_helper(&w.title));
     *CACHE.lock() = Some((Instant::now(), v.clone()));
     v.truncate(limit);
     v
@@ -448,7 +473,7 @@ mod tests {
     fn window_lists_of_the_desktops() {
         let leaf = |id: i64, name: &str, focused: bool| {
             json!({"id": id, "name": name, "pid": 999_999, "focused": focused, "visible": true, "nodes": [],
-                "rect": {"x": 100, "y": 50, "width": 804, "height": 630}, "window_rect": {"x": 2, "y": 28, "width": 800, "height": 600}})
+                "rect": {"x": 100, "y": 75, "width": 804, "height": 605}, "window_rect": {"x": 2, "y": 3, "width": 800, "height": 600}, "deco_rect": {"x": 0, "y": 0, "width": 804, "height": 25}})
         };
         let t = json!({"name": "root", "nodes": [
             {"name": "eDP-1", "nodes": [{"name": "1", "nodes": [leaf(5, "one", false), leaf(6, "two", true)], "floating_nodes": []}]},

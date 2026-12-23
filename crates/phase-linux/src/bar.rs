@@ -129,6 +129,17 @@ pub fn hide_browser_windows(pid: u32, front_before: isize, wait: Duration) {
             let _ = x.tell_wm(w, x.atoms._NET_WM_STATE, [1, x.atoms._NET_WM_STATE_SKIP_TASKBAR, x.atoms._NET_WM_STATE_SKIP_PAGER, 2, 0]);
             let _ = x.tell_wm(w, x.atoms._NET_WM_STATE, [1, x.atoms._NET_WM_STATE_BELOW, 0, 2, 0]);
             crate::windows::excluded().lock().insert(w as isize);
+            if x::wayland() {
+                // (the page gives the window its name a moment after it is there)
+                for _ in 0..20 {
+                    let name = x.text(w, x.atoms._NET_WM_NAME);
+                    if crate::wayland::is_helper(&name) {
+                        crate::wayland::put_away(&name);
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
             done.push(w);
             log::info!("speech: browser window {w:#x} made invisible");
         }
