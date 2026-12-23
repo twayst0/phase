@@ -24,7 +24,7 @@
 //! Anything odd (old agy without stream-json input, no sign-in, a crash before the first step)
 //! falls back to the one-shot path in cli.rs, which reports the error properly.
 
-use super::cli::{self, kill_tree, CliHandle, CliKind, EmitFn, ParseState, RunCtx, RunResult, RUN_PROMPT, SYSTEM_PROMPT};
+use super::cli::{self, kill_tree, CliHandle, CliKind, EmitFn, ParseState, RunCtx, RunResult, RUN_PROMPT};
 use crate::Engine;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -156,7 +156,7 @@ impl Session {
         let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
         let wd = std::env::temp_dir().join(format!("phase-agy-warm-{}", crate::util::short_id()));
         std::fs::create_dir_all(&wd)?;
-        let sys = format!("{SYSTEM_PROMPT}{hints}");
+        let sys = cli::system_prompt(hints);
         let sf = cli::write_agy_files(&exe_path.to_string_lossy(), &sys, &wd, Some(id))?;
         let mut argv = launcher.clone();
         let s = |v: &str| v.to_string();
@@ -183,6 +183,9 @@ impl Session {
             .env("PHASE_SESSION", id.to_string())
             .env_remove("GEMINI_API_KEY")
             .env_remove("GOOGLE_API_KEY");
+        if let Some(p) = crate::os::child_path_here(&argv[0]) {
+            cmd.env("PATH", p);
+        }
         // below normal while it starts and primes: 1.5 s of start-up must not make the pointer or
         // the bar stutter (v1.6; a task puts it back to normal)
         #[cfg(windows)]

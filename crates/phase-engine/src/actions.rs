@@ -4,6 +4,7 @@
 //! "press": "Enter" …). Everything is turned into one canonical form; fewer error/retry turns is
 //! real speed.
 
+use crate::os::Os;
 use crate::util::{as_text, int, num, truthy};
 use serde_json::{json, Map, Value};
 
@@ -61,6 +62,14 @@ pub fn key_alias(k: &str) -> &str {
         "caps_lock" => "capslock",
         "print" | "prtsc" | "prtscr" => "printscreen",
         other => other,
+    }
+}
+
+/// … on `os`: on a Mac the command key is a key of its own, not another name for Ctrl.
+fn key_alias_on(k: &str, os: Os) -> &str {
+    match k {
+        "cmd" | "command" | "meta" | "super" | "windows" | "win" if os.mac() => "cmd",
+        k => key_alias(k),
     }
 }
 
@@ -341,6 +350,10 @@ fn obj_target(v: Option<&Value>) -> Option<Target> {
 }
 
 pub fn normalize_keys(keys: Option<&Value>) -> Result<String, String> {
+    normalize_keys_on(keys, Os::Windows)
+}
+
+fn normalize_keys_on(keys: Option<&Value>, os: Os) -> Result<String, String> {
     let parts: Vec<String> = match keys {
         Some(Value::Array(a)) => a.iter().map(as_text).collect(),
         other => {
@@ -374,7 +387,7 @@ pub fn normalize_keys(keys: Option<&Value>) -> Result<String, String> {
     let out: Vec<String> = parts
         .iter()
         .map(|p| p.trim().to_lowercase())
-        .map(|k| key_alias(&k).to_string())
+        .map(|k| key_alias_on(&k, os).to_string())
         .filter(|k| !k.is_empty())
         .collect();
     if out.is_empty() {
@@ -388,6 +401,11 @@ fn clamp(v: i64, lo: i64, hi: i64) -> i64 {
 }
 
 pub fn normalize_action(raw: &Value) -> Result<Action, String> {
+    normalize_action_on(raw, Os::Windows)
+}
+
+/// [`normalize_action`] with the keys as they are named on `os`.
+pub fn normalize_action_on(raw: &Value, os: Os) -> Result<Action, String> {
     let parsed;
     let raw = match raw {
         Value::String(s) => {
@@ -439,10 +457,10 @@ pub fn normalize_action(raw: &Value) -> Result<Action, String> {
             a.count = clamp(if c == 0 { 1 } else { c }, 1, 3) as u32;
             let mods = first(raw, &["modifiers"]).filter(|v| truthy(Some(v))).or_else(|| raw.get("hold"));
             a.modifiers = match mods {
-                Some(Value::String(s)) => normalize_keys(Some(&Value::String(s.clone())))
+                Some(Value::String(s)) => normalize_keys_on(Some(&Value::String(s.clone())), os)
                     .map(|k| k.split('+').map(String::from).collect())
                     .unwrap_or_default(),
-                Some(Value::Array(arr)) => arr.iter().map(|m| key_alias(&as_text(m).to_lowercase()).to_string()).collect(),
+                Some(Value::Array(arr)) => arr.iter().map(|m| key_alias_on(&as_text(m).to_lowercase(), os).to_string()).collect(),
                 _ => vec![],
             };
             a.modifiers.retain(|m| !m.is_empty());
@@ -519,10 +537,10 @@ pub fn normalize_action(raw: &Value) -> Result<Action, String> {
                 _ => "left",
             };
             a.modifiers = match raw.get("modifiers") {
-                Some(Value::String(s)) => normalize_keys(Some(&Value::String(s.clone())))
+                Some(Value::String(s)) => normalize_keys_on(Some(&Value::String(s.clone())), os)
                     .map(|k| k.split('+').map(String::from).collect())
                     .unwrap_or_default(),
-                Some(Value::Array(arr)) => arr.iter().map(|m| key_alias(&as_text(m).to_lowercase()).to_string()).collect(),
+                Some(Value::Array(arr)) => arr.iter().map(|m| key_alias_on(&as_text(m).to_lowercase(), os).to_string()).collect(),
                 _ => vec![],
             };
             a.modifiers.retain(|m| !m.is_empty());
@@ -551,7 +569,7 @@ pub fn normalize_action(raw: &Value) -> Result<Action, String> {
                 .or_else(|| raw.get("key"))
                 .or_else(|| raw.get("combo"))
                 .or_else(|| raw.get("text"));
-            a.keys = normalize_keys(keys)?;
+            a.keys = normalize_keys_on(keys, os)?;
             let r = int(first(raw, &["repeat"]).or_else(|| raw.get("times"))).unwrap_or(1);
             a.repeat = clamp(if r == 0 { 1 } else { r }, 1, 50) as u32;
             a.hold_ms = clamp(int(first(raw, &["hold_ms"])).unwrap_or(0), 0, 10_000) as u32;
@@ -560,11 +578,11 @@ pub fn normalize_action(raw: &Value) -> Result<Action, String> {
             a.target = tgt;
             // v1.6: ctrl + wheel zooms at that very place
             a.modifiers = match first(raw, &["modifiers"]).filter(|v| truthy(Some(v))) {
-                Some(Value::String(s)) => normalize_keys(Some(&Value::String(s.clone()))).map(|k| k.split('+').map(String::from).collect()).unwrap_or_default(),
-                Some(Value::Array(arr)) => arr.iter().map(|m| key_alias(&as_text(m).to_lowercase()).to_string()).collect(),
+                Some(Value::String(s)) => normalize_keys_on(Some(&Value::String(s.clone())), os).map(|k| k.split('+').map(String::from).collect()).unwrap_or_default(),
+                Some(Value::Array(arr)) => arr.iter().map(|m| key_alias_on(&as_text(m).to_lowercase(), os).to_string()).collect(),
                 _ => vec![],
             };
-            a.modifiers.retain(|m| matches!(m.as_str(), "ctrl" | "shift"));
+            a.modifiers.retain(|m| matches!(m.as_str(), "ctrl" | "shift" | "cmd"));
             let mut direction = raw.get("direction").filter(|v| truthy(Some(v))).map(|v| as_text(v).to_lowercase()).unwrap_or_default();
             let mut amount = int(first(raw, &["amount"]).or_else(|| raw.get("clicks")).or_else(|| raw.get("notches")));
             let dy = num(first(raw, &["dy"]).or_else(|| raw.get("delta_y")));
@@ -935,6 +953,16 @@ pub fn localize_label(label: &str, lang: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The command key: another name for Ctrl on Windows, a key of its own on a Mac.
+    #[test]
+    fn the_command_key() {
+        let k = |k: &str, os| normalize_action_on(&json!({"type": "key", "keys": k}), os).unwrap().keys;
+        assert_eq!((k("command+c", Os::Windows), k("command+c", Os::Mac), k("Meta+Shift+T", Os::Mac), k("control+w", Os::Mac)), ("ctrl+c".into(), "cmd+c".into(), "cmd+shift+t".into(), "ctrl+w".to_string()));
+        assert_eq!((k("super+d", Os::Linux(Default::default())), k("super+d", Os::Mac)), ("win+d".into(), "cmd+d".to_string()));
+        let m = |os| normalize_action_on(&json!({"type": "click", "x": 5, "y": 5, "modifiers": ["cmd"]}), os).unwrap().modifiers;
+        assert_eq!((m(Os::Windows), m(Os::Mac)), (vec!["ctrl".to_string()], vec!["cmd".to_string()]));
+    }
 
     #[test]
     fn v06_actions() {

@@ -396,6 +396,8 @@ pub fn key_combo(s: &str) -> Result<()> {
     let mods = combo.mods.iter().fold(0, |a, m| a | flag_of(*m));
     let c = match combo.key {
         KeyToken::Vk(v) => {
+            // "cmd+delete" on a Mac is the key above Enter, not the one that deletes forwards
+            let v = if v == 0x2E && combo.mods.contains(&keys::Modifier::Win) { 0x08 } else { v };
             if let Some(m) = keymap::media(v) {
                 return media(m);
             }

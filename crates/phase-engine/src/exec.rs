@@ -5,7 +5,7 @@
 //! the agent cursor glides on (Fitts-like 120–260 ms), shows a 60 ms target lock, then clicks;
 //! `demo` is the same, slower; `max` is instant.
 
-use crate::actions::{describe, localize_label, normalize_action, overlay_label, Action, Target};
+use crate::actions::{describe, localize_label, normalize_action, normalize_action_on, overlay_label, Action, Target};
 use crate::control::Interrupted;
 use crate::elements::El;
 use crate::aim::Recheck;
@@ -21,10 +21,13 @@ use serde_json::{json, Map, Value};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// In front of an app's id among the things to open.
+const APP_ID: &str = "\u{1}app:";
+
 /// Programs whose window is a web page (v1.9).
 fn web_like(process: &str) -> bool {
-    let p = crate::quick::fold(process.trim_end_matches(".exe").trim_end_matches(".EXE"));
-    crate::quick::BROWSER_PROCESSES.iter().any(|b| p == *b || p.starts_with(b)) || ["spotify", "discord", "whatsapp", "slack", "notion", "ms-teams", "teams", "netflix"].iter().any(|b| p.starts_with(b))
+    let p = crate::os::stem(process);
+    crate::os::is_browser(process) || ["spotify", "discord", "whatsapp", "slack", "notion", "ms-teams", "teams", "netflix"].iter().any(|b| p.starts_with(b))
 }
 
 pub struct BatchCtx {
@@ -152,7 +155,7 @@ fn err(r: &mut Vec<Value>, msg: String) -> Value {
 /// The Start menu, its search and the shell's flyouts: never "the program that opened".
 fn shell_ui(process: &str) -> bool {
     let p = process.to_lowercase();
-    ["searchapp", "searchui", "searchhost", "startmenuexperiencehost", "shellexperiencehost", "lockapp", "textinputhost"].iter().any(|s| p.starts_with(s))
+    crate::os::is_shell(process) || ["lockapp", "textinputhost"].iter().any(|s| p.starts_with(s))
 }
 
 fn el_rect(e: &El) -> Rect {
@@ -363,7 +366,7 @@ impl Engine {
             None => (None, None),
         };
         let raw = ends_raw.as_ref().unwrap_or(raw);
-        let a = match normalize_action(raw) {
+        let a = match normalize_action_on(raw, self.os()) {
             Ok(a) => a,
             Err(e) => return Ok(err(&mut ctx.results, e)),
         };
@@ -950,6 +953,33 @@ impl Engine {
         }
     }
 
+    /// What `launch` opens on Linux and on a Mac: (at once, what). An app comes as [`APP_ID`] + its id.
+    async fn launch_elsewhere(&self, app: &str) -> Result<(bool, String), ExecErr> {
+        let low = app.to_lowercase();
+        if let Some(rest) = app.strip_prefix("~/") {
+            let home = crate::os::env("HOME").unwrap_or_default();
+            return Ok((true, home.join(rest).to_string_lossy().into_owned()));
+        }
+        let scheme = low.split_once(':').is_some_and(|(s, r)| s.len() > 1 && s.chars().all(|c| c.is_ascii_alphanumeric() || ".+-".contains(c)) && !r.starts_with(' ') && !r.is_empty());
+        if app.starts_with('/') || std::path::Path::new(app).is_absolute() || scheme {
+            return Ok((true, app.to_string()));
+        }
+        let mut idx = self.apps.lock().clone();
+        if idx.is_none() {
+            // asked before the list was read
+            let b = self.backend.clone();
+            idx = tokio::task::spawn_blocking(move || crate::quick::AppIndex::of(&*b)).await.ok().map(Arc::new);
+        }
+        let idx = idx.unwrap_or_default();
+        match idx.to_launch(app) {
+            Some(a) => Ok((true, format!("{APP_ID}{}", a.path))),
+            None => {
+                let near: Vec<String> = idx.names_for_prompt(40);
+                Err(ExecErr::Act(format!("no app called “{app}” is installed here. Installed: {}", if near.is_empty() { "nothing phase could find".into() } else { near.join(", ") })))
+            }
+        }
+    }
+
     fn window_sel(&self, a: &Action) -> WinSel {
         WinSel { query: a.window.clone(), pid: a.pid, hwnd: 0 }
     }
@@ -1332,14 +1362,29 @@ impl Engine {
                     || low.starts_with("\\\\")
                     || [".exe", ".lnk", ".msc", ".txt", ".pdf", ".png", ".jpg", ".docx", ".xlsx"].iter().any(|e| low.ends_with(e));
                 done.act_at = at(ctx);
+                // outside Windows: a path or an address is opened, an installed app started — there is
+                // no menu to type its name into
+                let (direct, app) = if self.os().windows() { (direct, app) } else { self.launch_elsewhere(&app).await? };
                 if direct {
+                    let id = app.strip_prefix(APP_ID).map(str::to_string);
+                    // an app that is in front already gets no new window: nothing to wait for
+                    let there = before.clone().filter(|w| {
+                        let n = crate::quick::fold(&name);
+                        id.is_some() && (crate::quick::hits(&crate::os::stem(&w.process), &n) || crate::quick::hits(&crate::quick::fold(&w.title), &n))
+                    });
                     let b = self.backend.clone();
-                    match self.uia.run(move || b.shell_open(&app)).await {
+                    match self.uia.run(move || match id {
+                        Some(id) => b.launch(&id),
+                        None => b.shell_open(&app),
+                    }).await {
                         Ok(Ok(())) => {}
                         Ok(Err(e)) => return Err(ExecErr::Act(format!("{e:#}"))),
                         Err(e) => return Err(ExecErr::Act(format!("{e:#}"))),
                     }
-                    if let Some(w) = before {
+                    if let Some(w) = there {
+                        done.settle = self.settle(base, Some(400.0), Some(1500.0), Some(160.0)).await;
+                        done.extra.insert("opened".into(), json!(w.title));
+                    } else if let Some(w) = before {
                         match self.wait_opened(&w, &name, 6000).await? {
                             Some(title) => {
                                 done.extra.insert("opened".into(), json!(title));
@@ -1406,7 +1451,7 @@ impl Engine {
         }
         // v1.5: a double-click (Enter) on a file or a desktop icon starts a program: the view used
         // to come back with only the icon selected, and the agent opened it a second time
-        if let Some(w) = before.filter(|w| !ctx.next_done && w.process.eq_ignore_ascii_case("explorer.exe")) {
+        if let Some(w) = before.filter(|w| !ctx.next_done && crate::os::is_files(&w.process)) {
             if t == "key" && !self.on_an_item().await {
                 return Ok(done);
             }
@@ -1542,7 +1587,8 @@ impl Engine {
         self.input(move |b| b.click(x, y, MouseButton::Left, 1)).await?;
         tokio::time::sleep(Duration::from_millis(90)).await;
         if wrong_words {
-            self.input(|b| b.key_combo("ctrl+a")).await?;
+            let all = self.own_keys("ctrl+a").unwrap_or_default();
+            self.input(move |b| b.key_combo(&all)).await?;
         }
         let mut body = a.clone();
         body.enter = false;
@@ -1556,8 +1602,9 @@ impl Engine {
     async fn type_text(&self, a: &Action) -> Result<(), ExecErr> {
         if a.clear {
             let empty = a.text.is_empty();
+            let all = self.own_keys("ctrl+a").unwrap_or_default();
             self.input(move |b| {
-                b.key_combo("ctrl+a")?;
+                b.key_combo(&all)?;
                 if empty {
                     b.key_combo("delete")?;
                 }

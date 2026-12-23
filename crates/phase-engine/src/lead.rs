@@ -87,7 +87,7 @@ impl Engine {
 
     /// The whole sentence as instant steps, or None.
     pub(crate) fn plan_all(&self, text: &str) -> Option<Vec<Quick>> {
-        let idx = self.apps.lock().clone().unwrap_or_default();
+        let idx = self.app_index();
         let b = self.backend.clone();
         quick::plan_steps_in(text, &idx, &|s| b.has_url_handler(s), &self.around_for(text))
     }
@@ -106,7 +106,7 @@ impl Engine {
 
     /// The steps `text` begins with that may be done now.
     fn lead_steps(&self, text: &str) -> Vec<Quick> {
-        let idx = self.apps.lock().clone().unwrap_or_default();
+        let idx = self.app_index();
         let b = self.backend.clone();
         let has = |s: &str| b.has_url_handler(s);
         let around = self.around_for(text);

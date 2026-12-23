@@ -68,7 +68,7 @@ fn alike(a: &[String], b: &[String]) -> usize {
 }
 
 fn app_of(process: &str) -> String {
-    fold(process.trim_end_matches(".exe").trim_end_matches(".EXE")).chars().filter(|c| c.is_alphanumeric()).collect()
+    crate::os::stem(process).chars().filter(|c| c.is_alphanumeric()).collect()
 }
 
 /// "Hayır hayır yanlış anladın", "devam et": what was done then is the way of another task.

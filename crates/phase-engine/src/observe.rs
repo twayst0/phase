@@ -84,7 +84,7 @@ impl Engine {
                 let mut sn = Snap::from_platform(&s, sw, sh, n);
                 // phase-win degrades to "windows + no elements" when UI Automation fails
                 if n > 0 && s.elements.is_empty() {
-                    sn.error = "UI Automation returned no elements; target by x,y".into();
+                    sn.error = self.os().text("UI Automation returned no elements; target by x,y");
                 }
                 sn
             }

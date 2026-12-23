@@ -130,10 +130,12 @@ mod pick_tests {
 /// with the real list the agent can pick the app that was meant.
 pub(crate) fn apps_hint(e: &Arc<Engine>) -> String {
     let names = e.apps.lock().as_ref().map(|i| i.names_for_prompt(90)).unwrap_or_default();
+    let about = e.os().about();
     if names.is_empty() {
-        return String::new();
+        return about;
     }
-    format!("\nInstalled apps (Start menu): {}.\n", names.join(", "))
+    let from = if e.os().windows() { " (Start menu)" } else { "" };
+    format!("{about}\nInstalled apps{from}: {}.\n", names.join(", "))
 }
 
 /// What the CLI's events go through on their way to the UI.
@@ -297,7 +299,7 @@ pub(crate) async fn run(e: &Arc<Engine>, cid: &str, task: &str) {
         j.parts.clone()
     };
     log_parts(&parts);
-    let note = [goal.brief().to_string(), e.lang_note(), crate::skills::hint(&e.data_dir, task), note, e.route_hint(task)].iter().filter(|n| !n.is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
+    let note = [goal.brief().to_string(), e.lang_note(), crate::skills::hint(&e.data_dir, task, e.os()), note, e.route_hint(task)].iter().filter(|n| !n.is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
     let ctx = run_ctx(e, cid, task_text(task, &parts, &note, &screen));
     log::info!("run: the agent has the task {} ms after it was given", t0.elapsed().as_millis());
     let res = match spare {
@@ -349,7 +351,7 @@ async fn carry_on(e: &Arc<Engine>, kind: CliKind, cid: &str, task: &str, handle:
             let j = e.job.lock();
             (j.goal.clone(), j.parts.clone())
         };
-        let note = [goal.brief().to_string(), e.lang_note(), crate::skills::hint(&e.data_dir, task), note].iter().filter(|n| !n.is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
+        let note = [goal.brief().to_string(), e.lang_note(), crate::skills::hint(&e.data_dir, task, e.os()), note].iter().filter(|n| !n.is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
         let ctx = run_ctx(e, cid, task_text(task, &parts, &note, &screen));
         res = match spare {
             Some((s, hot)) => {
@@ -411,7 +413,7 @@ pub(crate) fn early(e: &Arc<Engine>, cid: &str, text: &str) -> bool {
         };
         let screen = e.brief_now(true).await;
         let parts = crate::parts::split(&text);
-        let note = [crate::goal::of(&text).brief().to_string(), e.lang_note(), crate::skills::hint(&e.data_dir, &text), note, e.route_hint(&text)].iter().filter(|n| !n.is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
+        let note = [crate::goal::of(&text).brief().to_string(), e.lang_note(), crate::skills::hint(&e.data_dir, &text, e.os()), note, e.route_hint(&text)].iter().filter(|n| !n.is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
         let ctx = run_ctx(e, &cid, task_text(&text, &parts, &note, &screen));
         let r = in_session(e, s, hot, &ctx, &intake, emitter(e, &cid, Some(intake.clone()))).await;
         // the model's turn is over; is the user's sentence?

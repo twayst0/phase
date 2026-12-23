@@ -5,6 +5,7 @@
 //! an agent needs 2.5–8 s for each of them, phase a tenth of a second. Only whole sentences that
 //! say nothing else match; everything else goes on to [`crate::quick`] and the agent.
 
+use crate::os::Os;
 use crate::quick::{fold, verb_forms, Quick};
 
 /// What an instant command needs to be the right thing.
@@ -159,6 +160,16 @@ pub fn own_command<'a>(text: &str, commands: &'a [(String, String)]) -> Option<&
 
 /// The instant command `text` is, or None.
 pub fn plan(text: &str) -> Option<Quick> {
+    plan_on(text, Os::Windows)
+}
+
+/// Keys the user named themself ("F5'e bas"): pressed as they were said. Those of [`COMMANDS`] are
+/// phase's own and mean what they do on Windows ([`Os::keys`]).
+pub(crate) fn as_said(q: &Quick) -> bool {
+    matches!(q, Quick::Do { what, label, .. } if what.starts_with("key:") && !COMMANDS.iter().any(|c| c.2 == what.as_str() && c.3 == label.as_str()))
+}
+
+pub fn plan_on(text: &str, os: Os) -> Option<Quick> {
     if text.chars().count() > 160 {
         return None;
     }
@@ -205,7 +216,7 @@ pub fn plan(text: &str) -> Option<Quick> {
             }
         }
     }
-    volume(&w).or_else(|| shortcut(&w)).or_else(|| dock(&w)).or_else(|| facts(&w)).or_else(|| search(text))
+    volume(&w).or_else(|| shortcut(&w, os)).or_else(|| dock(&w)).or_else(|| facts(&w)).or_else(|| search(text))
 }
 
 // ── "sağ üste geç": phase's own bar ─────────────────────────────────────────────────────────
@@ -288,7 +299,7 @@ fn volume(w: &[String]) -> Option<Quick> {
 
 // ── "ctrl c yap", "F5'e bas" ────────────────────────────────────────────────────────────────
 
-fn shortcut(w: &[String]) -> Option<Quick> {
+fn shortcut(w: &[String], os: Os) -> Option<Quick> {
     let mut keys: Vec<String> = Vec::new();
     for x in w {
         for part in x.split('+') {
@@ -296,15 +307,17 @@ fn shortcut(w: &[String]) -> Option<Quick> {
                 "ctrl" | "control" | "kontrol" | "kontrole" => keys.push("ctrl".into()),
                 "shift" | "sift" => keys.push("shift".into()),
                 "alt" => keys.push("alt".into()),
+                "cmd" | "command" | "komut" | "komand" if os.mac() => keys.push("cmd".into()),
+                "option" | "opsiyon" if os.mac() => keys.push("alt".into()),
                 "yap" | "bas" | "tusuna" | "tuslarina" | "arti" | "plus" | "press" | "ye" | "e" | "a" | "ya" if !keys.is_empty() => {}
                 f if f.len() >= 2 && f.starts_with('f') && f[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)) => keys.push(f.into()),
-                k if k.chars().count() == 1 && k.chars().all(|c| c.is_ascii_alphanumeric()) && keys.first().is_some_and(|k| k == "ctrl") => keys.push(k.into()),
+                k if k.chars().count() == 1 && k.chars().all(|c| c.is_ascii_alphanumeric()) && keys.first().is_some_and(|k| k == "ctrl" || k == "cmd") => keys.push(k.into()),
                 _ => return None,
             }
         }
     }
     let last = keys.last()?.clone();
-    let plain = matches!(last.as_str(), "ctrl" | "shift" | "alt");
+    let plain = matches!(last.as_str(), "ctrl" | "shift" | "alt" | "cmd");
     // Alt+F4 & co. close things: said in words, or through the agent
     if plain || (keys.contains(&"alt".to_string()) && last.starts_with('f')) || keys.len() > 3 {
         return None;

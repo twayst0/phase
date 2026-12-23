@@ -14,6 +14,7 @@ pub mod fake;
 pub mod frames;
 pub mod mcp;
 mod observe;
+pub mod os;
 pub mod prefs;
 pub mod instant;
 pub mod quick;
@@ -297,6 +298,7 @@ impl Engine {
         let prefs = Prefs::load(&opts.data_dir);
         let mut safety = Safety::new(&prefs.safety_level);
         safety.lang = prefs.lang.clone();
+        safety.os = os::Os::of(opts.backend.name());
         let (tx, _) = broadcast::channel(4096);
         let eng = Arc::new_cyclic(|me| Engine {
             me: me.clone(),
@@ -399,11 +401,12 @@ impl Engine {
         if !ex.is_empty() {
             eng.backend.set_excluded_hwnds(&ex);
         }
-        // index the Start menu for instant "open X" commands
+        // index the Start menu (elsewhere: the installed apps) for instant "open X" commands
         let w = Arc::downgrade(&eng);
+        let b = eng.backend.clone();
         eng.rt.spawn(async move {
             let t0 = Instant::now();
-            if let Ok(idx) = tokio::task::spawn_blocking(|| quick::AppIndex::scan(&quick::AppIndex::default_dirs())).await {
+            if let Ok(idx) = tokio::task::spawn_blocking(move || quick::AppIndex::of(&*b)).await {
                 log::info!("quick: {} shortcuts indexed in {} ms", idx.apps.len(), t0.elapsed().as_millis());
                 if let Some(e) = w.upgrade() {
                     *e.apps.lock() = Some(Arc::new(idx));
@@ -520,6 +523,32 @@ impl Engine {
 
     pub fn setting(&self, key: &str) -> Value {
         self.prefs.lock().settings_json().get(key).cloned().unwrap_or(Value::Null)
+    }
+
+    /// The desktop phase is at work on.
+    pub(crate) fn os(&self) -> os::Os {
+        os::Os::of(self.backend.name())
+    }
+
+    /// What is installed; before it has been read: nothing, on the right desktop.
+    pub(crate) fn app_index(&self) -> Arc<quick::AppIndex> {
+        self.apps.lock().clone().unwrap_or_else(|| Arc::new(quick::AppIndex { os: self.os(), ..Default::default() }))
+    }
+
+    /// One of phase's own shortcuts as it is pressed here; Err: a sentence for the user, there is
+    /// none that does the same.
+    pub(crate) fn own_keys(&self, k: &str) -> Result<String, String> {
+        self.os().keys(k).ok_or_else(|| self.no_way(k))
+    }
+
+    /// Why a thing people say on Windows cannot be done with a key here.
+    pub(crate) fn no_way(&self, k: &str) -> String {
+        match k {
+            "win+v" => self.say("There is no clipboard history here that phase could open.", "Burada phase'in açabileceği bir pano geçmişi yok."),
+            "win+shift+s" => self.say("This desktop has no shortcut for a part of the screen. Say “take a screenshot” for all of it.", "Bu masaüstünde ekranın bir parçasını almanın kısayolu yok. Tamamı için “ekran görüntüsü al” de."),
+            "win+tab" => self.say("This desktop has no shortcut that shows all windows.", "Bu masaüstünde bütün pencereleri gösteren bir kısayol yok."),
+            _ => self.say("There is no shortcut for that on this system.", "Bunun bu sistemde bir kısayolu yok."),
+        }
     }
 
     pub(crate) fn lang(&self) -> String {

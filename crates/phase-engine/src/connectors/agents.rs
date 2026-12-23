@@ -40,6 +40,9 @@ async fn run_cli(kind: CliKind, args: &[&str], secs: u64) -> Result<String, Stri
     let mut cmd = tokio::process::Command::new(&launcher[0]);
     cmd.args(&launcher[1..]).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     cmd.env_remove("GEMINI_API_KEY").env_remove("GOOGLE_API_KEY").env("NO_COLOR", "1");
+    if let Some(p) = crate::os::child_path_here(&launcher[0]) {
+        cmd.env("PATH", p);
+    }
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
     match tokio::time::timeout(Duration::from_secs(secs), cmd.output()).await {
@@ -525,12 +528,19 @@ pub(crate) async fn usage(e: &Engine, cid: &str) -> Value {
 
 // ── one-click install / sign-in ─────────────────────────────────────────────────────────────
 
-/// Open a visible terminal for the user (install script or sign-in). Windows only.
+/// Open a visible terminal for the user (install script or sign-in).
 pub(crate) fn setup(e: &Engine, cid: &str, action: &str) -> Value {
     let Some(kind) = CliKind::from_id(cid) else {
         return json!({"connector": cid, "action": action, "state": "error", "detail": format!("unknown connector: {cid}")});
     };
     let exe = kind.exe();
+    if !cfg!(windows) && kind != CliKind::Gemini {
+        let lang = e.lang();
+        return match unix_line(kind, action, exe.as_deref()) {
+            Some(line) => started(e, cid, action, open_terminal(&unix_title(kind, action, &lang), &line)),
+            None => not_there(e, cid, action, kind),
+        };
+    }
     let (title, line): (String, Option<String>) = match (kind, action) {
         (CliKind::Agy, "install") => {
             let bat = e.exe_path.parent().map(|d| d.join("antigravity-kur.bat")).filter(|p| p.exists());
@@ -556,12 +566,18 @@ pub(crate) fn setup(e: &Engine, cid: &str, action: &str) -> Value {
                 "Gemini CLI kişisel Google girişini kapattı; Antigravity'yi seç.")});
         }
     };
-    let Some(line) = line else {
-        return json!({"connector": cid, "action": action, "state": "error",
-                      "detail": e.m(&format!("{} is not installed yet: install it first.", kind.label()),
-                                    &format!("{} henüz kurulu değil: önce kur.", kind.label()))});
-    };
-    match open_terminal(&title, &line) {
+    let Some(line) = line else { return not_there(e, cid, action, kind) };
+    started(e, cid, action, open_terminal(&title, &line))
+}
+
+fn not_there(e: &Engine, cid: &str, action: &str, kind: CliKind) -> Value {
+    json!({"connector": cid, "action": action, "state": "error",
+           "detail": e.m(&format!("{} is not installed yet: install it first.", kind.label()),
+                         &format!("{} henüz kurulu değil: önce kur.", kind.label()))})
+}
+
+fn started(e: &Engine, cid: &str, action: &str, opened: Result<(), String>) -> Value {
+    match opened {
         Ok(()) => {
             log::info!("setup {cid} {action}: terminal opened");
             // pick up the new install / sign-in when the user is done with the terminal
@@ -593,14 +609,111 @@ fn open_terminal(title: &str, line: &str) -> Result<(), String> {
         .map_err(|e| format!("{e}"))
 }
 
+// ── … on Linux and on a Mac (the texts are made everywhere, so that every system tests them) ──────
+
+/// A word for `sh`.
+fn sh(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+fn unix_title(kind: CliKind, action: &str, lang: &str) -> String {
+    let what = match (action, lang) {
+        ("install", "tr") => "kurulum",
+        ("install", _) => "set-up",
+        (_, "tr") => "giriş",
+        _ => "sign-in",
+    };
+    format!("phase · {} · {what}", kind.label())
+}
+
+/// What the terminal runs: each maker's own install line (antigravity.google/docs/cli,
+/// code.claude.com/docs/en/setup, github.com/openai/codex), all of which put the program into
+/// `~/.local/bin`; then its sign-in. None: it is not installed.
+fn unix_line(kind: CliKind, action: &str, exe: Option<&str>) -> Option<String> {
+    Some(match (kind, action) {
+        (CliKind::Agy, "install") => "curl -fsSL https://antigravity.google/cli/install.sh | bash\n[ -x \"$HOME/.local/bin/agy\" ] && \"$HOME/.local/bin/agy\" login".into(),
+        (CliKind::Claude, "install") => "curl -fsSL https://claude.ai/install.sh | bash".into(),
+        (CliKind::Codex, "install") => "curl -fsSL https://chatgpt.com/codex/install.sh | sh".into(),
+        (CliKind::Agy | CliKind::Codex, _) => format!("{} login", sh(exe?)),
+        (CliKind::Claude, _) => sh(exe?),
+        (CliKind::Gemini, _) => return None,
+    })
+}
+
+/// The script a terminal is given. A Mac's Terminal keeps its window when the script has ended,
+/// the others close it: they wait for Enter.
+#[cfg_attr(windows, allow(dead_code))]
+fn unix_script(title: &str, line: &str, mac: bool) -> String {
+    let wait = if mac { "" } else { "\nprintf '\\n[Enter] '\nread -r _\n" };
+    format!("#!/bin/bash\nexport PATH=\"$HOME/.local/bin:$PATH\"\nprintf '\\033]0;%s\\007' {t}\nprintf '%s\\n\\n' {t}\n{line}\n{wait}", t = sh(title))
+}
+
+/// The terminals of Linux and what stands before a command there, the user's own choice first.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const TERMINALS: &[(&str, &[&str])] = &[
+    ("xdg-terminal-exec", &[]),
+    ("gnome-terminal", &["--"]),
+    ("ptyxis", &["--"]),
+    ("konsole", &["-e"]),
+    ("xfce4-terminal", &["-x"]),
+    ("kitty", &[]),
+    ("alacritty", &["-e"]),
+    ("foot", &[]),
+    ("x-terminal-emulator", &["-e"]),
+    ("xterm", &["-e"]),
+];
+
 #[cfg(not(windows))]
-fn open_terminal(_title: &str, _line: &str) -> Result<(), String> {
-    Err("terminals are opened on Windows only".into())
+fn open_terminal(title: &str, line: &str) -> Result<(), String> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    let mac = cfg!(target_os = "macos");
+    // in a folder only the user can write to: nobody puts another script in its place
+    let dir = std::env::temp_dir().join(format!("phase-setup-{}", crate::util::short_id()));
+    std::fs::DirBuilder::new().mode(0o700).create(&dir).map_err(|e| format!("{e}"))?;
+    let file = dir.join("phase-setup.command");
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o700).open(&file).map_err(|e| format!("{e}"))?;
+    std::io::Write::write_all(&mut f, unix_script(title, line, mac).as_bytes()).map_err(|e| format!("{e}"))?;
+    drop(f);
+    let quiet = |mut c: std::process::Command| {
+        c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(|mut child| {
+            // (nobody waits for it otherwise, and it would stay as a zombie)
+            std::thread::spawn(move || child.wait());
+        })
+    };
+    if mac {
+        let mut c = std::process::Command::new("/usr/bin/open");
+        c.arg("-a").arg("Terminal").arg(&file);
+        return quiet(c).map_err(|e| format!("Terminal: {e}"));
+    }
+    for (name, before) in TERMINALS {
+        let Some(exe) = super::cli::find_exe(&[name], "") else { continue };
+        let mut c = std::process::Command::new(&exe);
+        c.args(*before).arg("/bin/bash").arg(&file);
+        match quiet(c) {
+            Ok(()) => return Ok(()),
+            Err(e) => log::info!("setup: {name}: {e}"),
+        }
+    }
+    Err(format!("no terminal was found; run this in one: {}", line.replace('\n', " ; ")))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_unix_terminal_runs() {
+        let l = |k, a: &str, x: Option<&str>| unix_line(k, a, x).unwrap_or("-".into());
+        assert!(l(CliKind::Agy, "install", None).starts_with("curl -fsSL https://antigravity.google/cli/install.sh | bash\n"));
+        assert_eq!(l(CliKind::Claude, "install", None), "curl -fsSL https://claude.ai/install.sh | bash");
+        assert_eq!(l(CliKind::Codex, "install", None), "curl -fsSL https://chatgpt.com/codex/install.sh | sh");
+        assert_eq!(l(CliKind::Codex, "login", Some("/home/o'neil/.local/bin/codex")), "'/home/o'\\''neil/.local/bin/codex' login");
+        assert_eq!((l(CliKind::Claude, "login", None), l(CliKind::Gemini, "install", None)), ("-".into(), "-".to_string()));
+        assert_eq!((unix_title(CliKind::Agy, "install", "tr"), unix_title(CliKind::Codex, "login", "en")), ("phase · Antigravity · kurulum".into(), "phase · Codex · sign-in".to_string()));
+        let s = unix_script("phase · Codex · sign-in", "'codex' login", false);
+        assert!(s.starts_with("#!/bin/bash\n") && s.contains("\n'codex' login\n") && s.contains("read -r _") && !unix_script("x", "y", true).contains("read -r"));
+        assert!(TERMINALS.iter().position(|t| t.0 == "xdg-terminal-exec") == Some(0) && TERMINALS.iter().any(|t| t.0 == "xterm"));
+    }
 
     #[test]
     fn agy_models_list() {

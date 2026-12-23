@@ -15,6 +15,7 @@
 //!    …/permissions — replaces Gemini CLI for Google accounts (Gemini CLI's "Login with Google"
 //!    stopped serving consumer accounts on 18 June 2026).
 
+use crate::os::Os;
 use parking_lot::Mutex;
 use regex::RegexBuilder;
 use serde_json::{json, Map, Value};
@@ -81,6 +82,11 @@ pub struct RunResult {
     pub steps: u32,
     pub cost: Option<f64>,
     pub duration_ms: u64,
+}
+
+/// The system prompt with `hints` (the desktop's own ways and the installed apps) behind it.
+pub(crate) fn system_prompt(hints: &str) -> String {
+    format!("{}{hints}", Os::told(hints).text(SYSTEM_PROMPT))
 }
 
 fn tr(lang: &str, en: &str, tr_: &str) -> String {
@@ -179,7 +185,7 @@ impl CliKind {
     /// older CLI versions may reject (Codex retries once without them).
     pub fn build(&self, ctx: &RunCtx, launcher: &[String], wd: &Path, optional: bool) -> std::io::Result<Launch> {
         let exe = ctx.exe_path.to_string_lossy().to_string();
-        let sys = format!("{SYSTEM_PROMPT}{}", ctx.hints);
+        let sys = system_prompt(&ctx.hints);
         let mut argv: Vec<String> = launcher.to_vec();
         let s = |v: &str| v.to_string();
         match self {
@@ -625,8 +631,7 @@ fn agy_model(launcher: &[String]) -> String {
 
 /// `%LOCALAPPDATA%\phase\agy-path.txt` (Windows) — where the set-up records agy.exe.
 pub fn agy_path_file() -> Option<PathBuf> {
-    let base = std::env::var_os("LOCALAPPDATA").or_else(|| std::env::var_os("XDG_DATA_HOME"))?;
-    Some(PathBuf::from(base).join("phase").join("agy-path.txt"))
+    crate::os::agy_path_file(Os::host(), &|k| std::env::var_os(k).map(PathBuf::from))
 }
 
 /// Antigravity keeps the screenshots of MCP results as files in the conversation's "brain"
@@ -661,8 +666,7 @@ pub fn agy_permissions(shots: Option<&Path>) -> Value {
 
 /// Where phase writes the screenshots it names in agent tasks (`%LOCALAPPDATA%\phase\shots`).
 pub fn shots_dir() -> Option<PathBuf> {
-    let base = std::env::var_os("LOCALAPPDATA").or_else(|| std::env::var_os("XDG_CACHE_HOME")).or_else(|| std::env::var_os("TMP"))?;
-    Some(PathBuf::from(base).join("phase").join("shots"))
+    crate::os::shots_dir(Os::host(), &|k| std::env::var_os(k).map(PathBuf::from))
 }
 
 /// The workspace files of an agy run (MCP config, AGENTS.md, permissions); returns the
@@ -845,15 +849,19 @@ fn known_dirs() -> Vec<PathBuf> {
             }
         }
     } else {
-        out.push(PathBuf::from("/usr/local/bin"));
-        out.push(PathBuf::from("/opt/homebrew/bin"));
-        out.push(home.join(".npm-global").join("bin"));
+        out = crate::os::tool_dirs(Os::host(), &home);
     }
     out
 }
 
 /// Find a CLI: configured path → PATH → well-known install dirs.
+///
+/// "none" = as if it were not installed. Unit tests always work like that: a test must never start
+/// an agent that is really installed (it would act on the real screen through the real phase).
 pub fn find_exe(names: &[&str], configured: &str) -> Option<String> {
+    if configured == "none" || (cfg!(test) && configured.is_empty()) {
+        return None;
+    }
     if !configured.is_empty() {
         let p = Path::new(configured);
         if p.is_file() {
@@ -1037,8 +1045,8 @@ fn explain_error(kind: CliKind, lang: &str, summary: &str, stderr_tail: &[String
     }
     if st.mcp_ok == Some(false) {
         let m = tr(lang,
-            "Could not connect to the phase MCP server. See the log (%LOCALAPPDATA%\\phase\\logs).",
-            "phase MCP sunucusuna bağlanılamadı. Günlüğe bak (%LOCALAPPDATA%\\phase\\logs).");
+            &format!("Could not connect to the phase MCP server. See the log ({}).", crate::os::logs_shown(Os::host())),
+            &format!("phase MCP sunucusuna bağlanılamadı. Günlüğe bak ({}).", crate::os::logs_shown(Os::host())));
         return (format!("{summary}\n\n{m}").trim().to_string(), "mcp_unreachable");
     }
     (summary.to_string(), "cli_error")
@@ -1131,6 +1139,9 @@ async fn run_once(
         .current_dir(wd)
         .kill_on_drop(true)
         .env("NO_COLOR", "1");
+    if let Some(p) = crate::os::child_path_here(&ln.argv[0]) {
+        cmd.env("PATH", p);
+    }
     for k in &ln.drop_env {
         cmd.env_remove(k);
     }

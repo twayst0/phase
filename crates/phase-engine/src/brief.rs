@@ -116,7 +116,8 @@ impl Engine {
             let out = show_lines(&lines_of(&mine), &obs.space, MAX_LINES);
             if !out.is_empty() {
                 parts.push(format!(
-                    "Text on screen (OCR of the front window, which UI Automation cannot see into — click by the words, {{\"type\":\"click\",\"text\":\"…\"}}; its icons are the `icon` elements above, numbered on the screenshot):\n{}",
+                    "{}\n{}",
+                    self.os().text("Text on screen (OCR of the front window, which UI Automation cannot see into — click by the words, {\"type\":\"click\",\"text\":\"…\"}; its icons are the `icon` elements above, numbered on the screenshot):"),
                     out.join("\n")
                 ));
             }

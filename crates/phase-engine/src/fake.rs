@@ -342,6 +342,11 @@ pub struct FakeDesktop {
     pub clipboard: Mutex<String>,
     /// what `ocr` reads (tests)
     pub words: Mutex<Vec<phase_types::OcrWord>>,
+    /// "fake" (as on Windows), or the system it stands for: "linux", "macos"
+    system: &'static str,
+    /// … with these apps (name, id) and this volume
+    pub installed: Vec<(String, String)>,
+    pub loud: Mutex<Option<u8>>,
 }
 
 pub fn desktop() -> Arc<FakeDesktop> {
@@ -397,7 +402,22 @@ impl FakeDesktop {
             windows_regions: Mutex::new(Vec::new()),
             clipboard: Mutex::new(String::new()),
             words: Mutex::new(Vec::new()),
+            system: "fake",
+            installed: Vec::new(),
+            loud: Mutex::new(None),
         }
+    }
+
+    /// A simulated Linux ("linux") or Mac ("macos") with these apps (name, id).
+    pub fn on(system: &'static str, apps: &[(&str, &str)]) -> Self {
+        let d = FakeDesktop { system, installed: apps.iter().map(|(n, i)| (n.to_string(), i.to_string())).collect(), loud: Mutex::new(Some(40)), ..FakeDesktop::new() };
+        {
+            let mut s = d.st.lock();
+            s.process = "texteditor".into();
+            s.window = "Untitled".into();
+            s.windows = vec![("Untitled".into(), "texteditor".into()), ("Inbox - Mail".into(), "mail".into())];
+        }
+        d
     }
 
     pub fn state(&self) -> State {
@@ -622,6 +642,8 @@ impl FakeDesktop {
 
     fn press(&self, s: &mut State, keys: &str) {
         self.log.lock().push(format!("key {keys}"));
+        let keys = crate::os::Os::of(self.system).plain(keys);
+        let keys = keys.as_str();
         if let Some(p) = s.player.as_mut().filter(|_| s.process == "Spotify.exe") {
             match keys {
                 "ctrl+a" => p.all = p.in_field,
@@ -761,7 +783,30 @@ impl FakeDesktop {
 
 impl Backend for FakeDesktop {
     fn name(&self) -> &'static str {
-        "fake"
+        self.system
+    }
+    fn apps(&self) -> Vec<(String, String)> {
+        self.installed.clone()
+    }
+    fn launch(&self, id: &str) -> anyhow::Result<()> {
+        let Some((name, _)) = self.installed.iter().find(|(_, i)| i == id) else { anyhow::bail!("no app {id}") };
+        let mut s = self.st.lock();
+        self.log.lock().push(format!("launch {id}"));
+        s.window = name.clone();
+        s.process = name.to_lowercase();
+        let w = (s.window.clone(), s.process.clone());
+        s.windows.insert(0, w);
+        Self::bump(&mut s);
+        Ok(())
+    }
+    fn volume(&self) -> Option<u8> {
+        *self.loud.lock()
+    }
+    fn set_volume(&self, pct: u8) -> anyhow::Result<()> {
+        anyhow::ensure!(self.system != "fake", "no volume");
+        self.log.lock().push(format!("volume {pct}"));
+        *self.loud.lock() = Some(pct);
+        Ok(())
     }
     fn capture_kind(&self) -> &'static str {
         "fake"

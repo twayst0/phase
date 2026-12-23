@@ -9,6 +9,7 @@
 use crate::actions::coerce_actions;
 use crate::elements::{find_elements, format_element};
 use crate::exec::{results_text, BatchCtx};
+use crate::os::Os;
 use crate::{util, Engine, VERSION};
 use base64::Engine as _;
 use serde_json::{json, Value};
@@ -58,6 +59,23 @@ fn from_session() -> Option<u64> {
 pub fn tools() -> &'static Value {
     static T: OnceLock<Value> = OnceLock::new();
     T.get_or_init(|| serde_json::from_str(TOOLS_JSON).expect("embedded mcp_tools.json"))
+}
+
+/// [`tools`] in the words of the desktop they work on.
+pub fn tools_on(os: Os) -> Value {
+    fn walk(v: &mut Value, os: Os) {
+        match v {
+            Value::String(s) => *s = os.text(s),
+            Value::Array(a) => a.iter_mut().for_each(|x| walk(x, os)),
+            Value::Object(o) => o.values_mut().for_each(|x| walk(x, os)),
+            _ => {}
+        }
+    }
+    let mut t = tools().clone();
+    if !os.windows() {
+        walk(&mut t, os);
+    }
+    t
 }
 
 /// Keys allowed anywhere in a tool input schema (Gemini / Antigravity reject the rest).
@@ -700,10 +718,11 @@ impl Engine {
                     // Blender and other apps that draw their own UI (v0.6.7)
                     let ocr = self.ocr_find(&q, limit).await;
                     if ocr.is_empty() {
-                        vec![text(format!("No element matches {} in '{}' (UI Automation and on-screen text).", util::py_repr(&q), obs.snap.active_window))]
+                        vec![text(format!("No element matches {} in '{}' ({} and on-screen text).", util::py_repr(&q), obs.snap.active_window, self.os().text("UI Automation")))]
                     } else {
                         vec![text(format!(
-                            "No UI Automation element matches {}; on-screen text (OCR) found — click these with x,y:\n{}",
+                            "No {} matches {}; on-screen text (OCR) found — click these with x,y:\n{}",
+                            self.os().text("UI Automation element"),
                             util::py_repr(&q),
                             ocr.join("\n")
                         ))]
@@ -803,12 +822,12 @@ async fn handle_request(engine: &Arc<Engine>, method: &str, id: &Value, params: 
                     "protocolVersion": v,
                     "capabilities": {"tools": {"listChanged": false}},
                     "serverInfo": {"name": "phase", "title": "phase", "version": VERSION},
-                    "instructions": INSTRUCTIONS,
+                    "instructions": format!("{}{}", engine.os().text(INSTRUCTIONS), engine.os().about()),
                 }),
             )
         }
         "ping" => rpc_result(&id, json!({})),
-        "tools/list" => rpc_result(&id, json!({"tools": tools()})),
+        "tools/list" => rpc_result(&id, json!({"tools": tools_on(engine.os())})),
         "tools/call" => {
             let name = params.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string();
             let args = params.get("arguments").cloned().filter(|a| a.is_object()).unwrap_or(json!({}));

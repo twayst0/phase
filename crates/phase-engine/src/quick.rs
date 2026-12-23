@@ -22,6 +22,8 @@
 //!
 //! Anything else — or anything with "ve / sonra / and / then" in it — goes to the agent as before.
 
+use crate::os::Os;
+use phase_types::Backend;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -29,7 +31,8 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Quick {
     /// An installed app: its window if it is open, its taskbar button, else Start → `search` → Enter.
-    /// `hint` (folded) matches its window title / process and taskbar button.
+    /// `hint` (folded) matches its window title / process and taskbar button; outside Windows it may
+    /// name several ("hesap makinesi|calculator"), see [`hits`].
     App { label: String, en: String, search: String, hint: String },
     /// A web site: switch to `browser` (folded hint) or the open / default browser, Ctrl+L (fresh
     /// window) or Ctrl+T, type `url`, Enter.
@@ -89,6 +92,8 @@ pub struct AppEntry {
 #[derive(Debug, Default)]
 pub struct AppIndex {
     pub apps: Vec<AppEntry>,
+    /// the desktop these are on: what "ayarları aç" means there
+    pub os: Os,
 }
 
 // ── text normalisation ─────────────────────────────────────────────────────────────────────
@@ -160,6 +165,44 @@ const SYSTEM_FOLDERS: [&str; 16] = [
 ];
 
 impl AppIndex {
+    /// What is installed behind `b`: the Start menu, or the apps the backend knows.
+    pub fn of(b: &dyn Backend) -> AppIndex {
+        match Os::of(b.name()) {
+            Os::Windows => AppIndex::scan(&AppIndex::default_dirs()),
+            os => AppIndex::listed(os, b.apps()),
+        }
+    }
+
+    /// From (name, what [`Backend::launch`] takes).
+    pub fn listed(os: Os, apps: Vec<(String, String)>) -> AppIndex {
+        let mut idx = AppIndex { os, ..Default::default() };
+        let mut seen = HashSet::new();
+        for (name, id) in apps {
+            let norm = norm_name(&name);
+            let helper = norm.split(' ').any(|w| matches!(w, "uninstaller" | "helper" | "updater" | "crashpad"));
+            if norm.is_empty() || helper || SKIP_NAMES.iter().any(|k| norm.contains(k)) || !seen.insert(norm.clone()) {
+                continue;
+            }
+            idx.apps.push(AppEntry { core: core_of(&norm), norm, name, path: id, listed: true });
+        }
+        idx.apps.sort_by(|a, b| a.norm.cmp(&b.norm));
+        idx
+    }
+
+    /// The system's own app a word means ("hesap makinesi" → GNOME's Calculator or KCalc), found
+    /// by its id, whatever it is called in the user's language.
+    pub(crate) fn own(&self, cands: &[String]) -> Option<(&'static Own, Option<&AppEntry>)> {
+        let own = table_hit(cands, owns(self.os), |o| o.said)?;
+        let id = |a: &&AppEntry, i: &str| a.path.to_lowercase().contains(i);
+        Some((own, own.ids.iter().find_map(|i| self.apps.iter().find(|a| id(a, i)))))
+    }
+
+    /// The app to start for `name`, outside Windows.
+    pub(crate) fn to_launch(&self, name: &str) -> Option<&AppEntry> {
+        let c = vec![fold(name)];
+        self.own(&c).and_then(|o| o.1).or_else(|| self.find(&c).filter(|(s, _)| *s >= 55).map(|(_, a)| a))
+    }
+
     /// Start menu (all users + this user) and both desktops; `PHASE_APP_DIRS` (";"-separated)
     /// replaces them (tests).
     pub fn default_dirs() -> Vec<PathBuf> {
@@ -330,6 +373,73 @@ const FOLDERS: [(&[&str], &str, &str, &str); 6] = [
     (&["videolar", "videolarim", "videos"], "Videolar", "Videos", "shell:My Video"),
     (&["geri donusum kutusu", "cop kutusu", "recycle bin"], "Geri Dönüşüm Kutusu", "Recycle Bin", "shell:RecycleBinFolder"),
 ];
+
+/// The system's own apps outside Windows.
+#[derive(Debug)]
+pub struct Own {
+    pub said: &'static [&'static str],
+    pub label: &'static str,
+    pub en: &'static str,
+    /// parts of the ids it has (a bundle id, a .desktop file), the likeliest first
+    pub ids: &'static [&'static str],
+    /// … and what a window of it is called
+    pub hint: &'static str,
+}
+
+const MAC_OWN: &[Own] = &[
+    Own { said: &["hesap makinesi", "hesap makinasi", "calculator", "calc"], label: "Hesap Makinesi", en: "Calculator", ids: &["com.apple.calculator", "/calculator.app"], hint: "hesap makinesi|calculator" },
+    Own { said: &["ayarlar", "sistem ayarlari", "mac ayarlari", "bilgisayar ayarlari", "settings", "system settings", "system preferences"], label: "Sistem Ayarları", en: "System Settings", ids: &["com.apple.systempreferences", "/system settings.app", "/system preferences.app"], hint: "sistem ayarlari|system settings|system preferences" },
+    Own { said: &["not defteri", "metin duzenleyici", "notepad", "text editor", "textedit"], label: "TextEdit", en: "TextEdit", ids: &["com.apple.textedit", "/textedit.app"], hint: "textedit" },
+    Own { said: &["notlar", "notes"], label: "Notlar", en: "Notes", ids: &["com.apple.notes", "/notes.app"], hint: "notlar|notes" },
+    Own { said: &["finder", "dosya gezgini", "gezgin", "file explorer", "explorer", "bu bilgisayar", "bilgisayarim", "dosyalar", "files"], label: "Finder", en: "Finder", ids: &["com.apple.finder", "/finder.app"], hint: "finder" },
+    Own { said: &["gorev yoneticisi", "etkinlik monitoru", "task manager", "activity monitor"], label: "Etkinlik Monitörü", en: "Activity Monitor", ids: &["com.apple.activitymonitor", "/activity monitor.app"], hint: "etkinlik monitoru|activity monitor" },
+    Own { said: &["denetim masasi", "control panel"], label: "Sistem Ayarları", en: "System Settings", ids: &["com.apple.systempreferences", "/system settings.app", "/system preferences.app"], hint: "sistem ayarlari|system settings|system preferences" },
+    Own { said: &["kamera", "camera"], label: "Photo Booth", en: "Photo Booth", ids: &["com.apple.photobooth", "/photo booth.app"], hint: "photo booth" },
+    Own { said: &["fotograflar", "photos"], label: "Fotoğraflar", en: "Photos", ids: &["com.apple.photos", "/photos.app"], hint: "fotograflar|photos" },
+    Own { said: &["app store", "magaza", "store", "uygulama magazasi"], label: "App Store", en: "App Store", ids: &["com.apple.appstore", "/app store.app"], hint: "app store" },
+    Own { said: &["saat", "alarmlar", "alarm", "alarms", "clock"], label: "Saat", en: "Clock", ids: &["com.apple.clock", "/clock.app"], hint: "saat|clock" },
+    Own { said: &["ekran alintisi araci", "ekran alintisi", "snipping tool"], label: "Ekran Görüntüsü", en: "Screenshot", ids: &["com.apple.screenshot", "/screenshot.app"], hint: "ekran goruntusu|screenshot" },
+    Own { said: &["takvim", "calendar"], label: "Takvim", en: "Calendar", ids: &["com.apple.ical", "/calendar.app"], hint: "takvim|calendar" },
+];
+
+const LINUX_OWN: &[Own] = &[
+    Own { said: &["hesap makinesi", "hesap makinasi", "calculator", "calc"], label: "Hesap Makinesi", en: "Calculator", ids: &["org.gnome.calculator", "gnome-calculator", "kcalc", "galculator", "mate-calc", "qalculate"], hint: "hesap makinesi|calculator|calc|qalculate" },
+    Own { said: &["ayarlar", "sistem ayarlari", "bilgisayar ayarlari", "denetim masasi", "settings", "system settings", "control panel", "control center"], label: "Ayarlar", en: "Settings", ids: &["org.gnome.settings", "gnome-control-center", "systemsettings", "cinnamon-settings", "xfce-settings-manager", "xfce4-settings-manager", "matecc", "mate-control-center", "lxqt-config"], hint: "ayarlar|settings|control-center|control center" },
+    Own { said: &["not defteri", "metin duzenleyici", "notepad", "text editor"], label: "Metin Düzenleyici", en: "Text Editor", ids: &["org.gnome.texteditor", "gedit", "kwrite", "org.kde.kate", "mousepad", "xed", "pluma", "featherpad", "l3afpad"], hint: "metin duzenleyici|text editor|text-editor|texteditor|gedit|kwrite|kate|mousepad|xed|pluma|featherpad|l3afpad" },
+    Own { said: &["paint"], label: "Çizim", en: "Drawing", ids: &["kolourpaint", "drawing", "pinta", "mtpaint"], hint: "kolourpaint|drawing|pinta|mtpaint" },
+    Own { said: &["dosya gezgini", "gezgin", "file explorer", "explorer", "file manager", "dosya yoneticisi", "bu bilgisayar", "bilgisayarim", "dosyalar", "files"], label: "Dosyalar", en: "Files", ids: &["org.gnome.nautilus", "dolphin", "thunar", "nemo", "caja", "pcmanfm"], hint: "nautilus|dolphin|thunar|nemo|caja|pcmanfm" },
+    Own { said: &["gorev yoneticisi", "sistem izleyici", "task manager", "system monitor"], label: "Sistem İzleyici", en: "System Monitor", ids: &["org.gnome.systemmonitor", "gnome-system-monitor", "plasma-systemmonitor", "ksysguard", "missioncenter", "xfce4-taskmanager", "mate-system-monitor"], hint: "sistem izleyici|system monitor|system-monitor|systemmonitor|taskmanager|missioncenter|ksysguard" },
+    Own { said: &["kamera", "camera"], label: "Kamera", en: "Camera", ids: &["org.gnome.snapshot", "cheese", "kamoso"], hint: "kamera|camera|snapshot|cheese|kamoso" },
+    Own { said: &["fotograflar", "photos"], label: "Fotoğraflar", en: "Photos", ids: &["org.gnome.photos", "shotwell", "gwenview", "gthumb", "digikam"], hint: "fotograf|photos|shotwell|gwenview|gthumb|digikam" },
+    Own { said: &["magaza", "store", "app store", "uygulama magazasi", "yazilim merkezi", "software"], label: "Yazılım", en: "Software", ids: &["org.gnome.software", "snap-store", "plasma-discover", "org.kde.discover", "mintinstall", "pamac"], hint: "yazilim|software|snap-store|discover|mintinstall|pamac" },
+    Own { said: &["saat", "alarmlar", "alarm", "alarms", "clock"], label: "Saatler", en: "Clocks", ids: &["org.gnome.clocks", "kclock"], hint: "saatler|clocks|kclock" },
+    Own { said: &["ekran alintisi araci", "ekran alintisi", "snipping tool"], label: "Ekran Görüntüsü", en: "Screenshot", ids: &["spectacle", "org.gnome.screenshot", "flameshot", "xfce4-screenshooter", "mate-screenshot"], hint: "spectacle|screenshot|flameshot|screenshooter" },
+    Own { said: &["takvim", "calendar"], label: "Takvim", en: "Calendar", ids: &["org.gnome.calendar", "merkuro", "korganizer"], hint: "takvim|calendar|merkuro|korganizer" },
+];
+
+fn owns(os: Os) -> &'static [Own] {
+    match os {
+        Os::Windows => &[],
+        Os::Linux(_) => LINUX_OWN,
+        Os::Mac => MAC_OWN,
+    }
+}
+
+/// Folders outside Windows: `path` is a name [`crate::os::folder`] knows.
+const UNIX_FOLDERS: [(&[&str], &str, &str, &str); 7] = [
+    (&["indirilenler", "indirilenlerim", "downloads", "indirmeler"], "İndirilenler", "Downloads", "dir:Downloads"),
+    (&["belgeler", "belgelerim", "documents"], "Belgeler", "Documents", "dir:Documents"),
+    (&["masaustu", "desktop"], "Masaüstü", "Desktop", "dir:Desktop"),
+    (&["resimler", "resimlerim", "pictures"], "Resimler", "Pictures", "dir:Pictures"),
+    (&["videolar", "videolarim", "videos", "filmler", "movies"], "Videolar", "Videos", "dir:Videos"),
+    (&["cop kutusu", "cop sepeti", "geri donusum kutusu", "trash", "recycle bin"], "Çöp Kutusu", "Trash", "dir:Trash"),
+    (&["ana klasor", "ev klasoru", "ev dizini", "home folder"], "Ana Klasör", "Home", "dir:Home"),
+];
+
+/// `hint` names what `text` (folded) belongs to: one of its words between the bars.
+pub(crate) fn hits(text: &str, hint: &str) -> bool {
+    !hint.is_empty() && hint.split('|').any(|h| text.contains(h))
+}
 
 /// Store / desktop apps with a URL scheme: (names, label, scheme to check, web fallback). When the
 /// scheme is registered the app is installed (opened via Start), otherwise its web version.
@@ -782,10 +892,12 @@ fn app_window(text: &str, idx: &AppIndex) -> Option<Quick> {
         return None;
     }
     let cands = candidates(&rest.join(" "));
-    if cands.iter().any(|c| matches!(c.as_str(), "bilgisayar" | "pc" | "windows" | "phase" | "feyz") || NOT_APPS.contains(&c.as_str())) {
+    if cands.iter().any(|c| matches!(c.as_str(), "bilgisayar" | "pc" | "windows" | "phase" | "feyz") || (!idx.os.windows() && matches!(c.as_str(), "mac" | "macbook" | "linux")) || NOT_APPS.contains(&c.as_str())) {
         return None;
     }
-    let (label, hint) = if let Some((_, label, _, _)) = table_hit(&cands, &BUILTINS, |r| r.0).filter(|r| !r.3.starts_with("keys:")) {
+    let (label, hint) = if let Some((o, _)) = idx.own(&cands) {
+        (o.label.to_string(), o.hint.to_string())
+    } else if let Some((_, label, _, _)) = table_hit(&cands, &BUILTINS, |r| r.0).filter(|r| idx.os.windows() && !r.3.starts_with("keys:")) {
         (label.to_string(), app_hint(label))
     } else if let Some((_, a)) = idx.find(&cands).filter(|(s, _)| *s >= 80) {
         (a.name.clone(), app_hint(&a.name))
@@ -802,7 +914,7 @@ pub fn plan(text: &str, idx: &AppIndex, has_handler: &dyn Fn(&str) -> bool) -> O
     if text.chars().count() > 80 {
         return None;
     }
-    if let Some(q) = media(text).or_else(|| crate::instant::plan(text)) {
+    if let Some(q) = media(text).or_else(|| crate::instant::plan_on(text, idx.os)) {
         return Some(q);
     }
     if let Some(q) = app_window(text, idx) {
@@ -830,13 +942,22 @@ pub fn plan(text: &str, idx: &AppIndex, has_handler: &dyn Fn(&str) -> bool) -> O
             return site(label, web);
         }
     }
-    if let Some((_, label, en, how)) = table_hit(&cands, &BUILTINS, |r| r.0) {
+    if !idx.os.windows() {
+        if let Some((o, a)) = idx.own(&cands) {
+            // (nothing of the kind is installed: the agent sees what there is)
+            return a.map(|a| Quick::App { label: o.label.into(), en: o.en.into(), search: a.name.clone(), hint: format!("{}|{}", o.hint, fold(&a.name)) });
+        }
+        if let Some((_, label, en, path)) = table_hit(&cands, &UNIX_FOLDERS, |r| r.0) {
+            return Some(Quick::Folder { label: label.to_string(), en: en.to_string(), path: path.to_string() });
+        }
+    }
+    if let Some((_, label, en, how)) = table_hit(&cands, &BUILTINS, |r| r.0).filter(|_| idx.os.windows()) {
         return Some(match how.strip_prefix("keys:") {
             Some(keys) => Quick::Hotkey { label: label.to_string(), en: en.to_string(), keys: keys.to_string() },
             None => Quick::App { label: label.to_string(), en: en.to_string(), search: label.to_string(), hint: app_hint(label) },
         });
     }
-    if let Some((_, label, en, path)) = table_hit(&cands, &FOLDERS, |r| r.0) {
+    if let Some((_, label, en, path)) = table_hit(&cands, &FOLDERS, |r| r.0).filter(|_| idx.os.windows()) {
         return Some(Quick::Folder { label: label.to_string(), en: en.to_string(), path: path.to_string() });
     }
     let app = idx.find(&cands);
@@ -848,7 +969,7 @@ pub fn plan(text: &str, idx: &AppIndex, has_handler: &dyn Fn(&str) -> bool) -> O
     }
     // risky tools stay with the agent (phase asks the user before opening them)
     let risky = ["cmd", "komut istemi", "powershell", "terminal", "regedit", "kayit defteri", "diskpart", "bcdedit"];
-    if cands.iter().any(|c| risky.iter().any(|r| c.contains(r))) {
+    if cands.iter().any(|c| risky.iter().any(|r| c.contains(r)) || (!idx.os.windows() && crate::safety::system_tool(c))) {
         return None;
     }
     if let Some((_, label, url)) = table_hit(&cands, &SITES, |r| r.0) {
@@ -858,7 +979,7 @@ pub fn plan(text: &str, idx: &AppIndex, has_handler: &dyn Fn(&str) -> bool) -> O
         return Some(Quick::App { label: a.name.clone(), en: a.name.clone(), search: a.name.clone(), hint: app_hint(&a.name) });
     }
     if let Some((_, label, scheme, web)) = table_hit(&cands, &PROTOCOL_APPS, |r| r.0) {
-        if has_handler(scheme) {
+        if idx.os.windows() && has_handler(scheme) {
             return Some(Quick::App { label: label.to_string(), en: label.to_string(), search: label.to_string(), hint: app_hint(label) });
         }
         if !web.is_empty() {
@@ -923,7 +1044,7 @@ pub fn prelude(text: &str, idx: &AppIndex, has_handler: &dyn Fn(&str) -> bool) -
             }
         }
         if let Some((_, label, scheme, web)) = table_hit(&names, &PROTOCOL_APPS, |r| r.0) {
-            if browser.is_none() && has_handler(scheme) {
+            if browser.is_none() && idx.os.windows() && has_handler(scheme) {
                 return Some(Quick::App { label: label.to_string(), en: label.to_string(), search: label.to_string(), hint: app_hint(label) });
             }
             if !web.is_empty() {
@@ -1218,7 +1339,7 @@ pub fn plan_steps_in(text: &str, idx: &AppIndex, has_handler: &dyn Fn(&str) -> b
         return None;
     }
     // whole sentences first: "10 dakika sonra çayı hatırlat" is not two steps (v1.4)
-    if let Some(q) = crate::instant::plan(text) {
+    if let Some(q) = crate::instant::plan_on(text, idx.os) {
         return Some(vec![q]);
     }
     let mut clauses = raw_clauses(text);
@@ -1315,7 +1436,7 @@ pub(crate) fn clause_steps(c: &str, before: &[Quick], idx: &AppIndex, has_handle
 /// v2.0: "YouTube'da lofi hip hop aç": the first video of that search. (The agent did the same in
 /// two turns.)
 fn watch(c: &str, idx: &AppIndex, has_handler: &dyn Fn(&str) -> bool) -> Option<Vec<Quick>> {
-    if crate::parts::split(c).len() > 1 || crate::instant::plan(c).is_some() {
+    if crate::parts::split(c).len() > 1 || crate::instant::plan_on(c, idx.os).is_some() {
         return None;
     }
     let q = prelude(c, idx, has_handler)?;
@@ -1491,6 +1612,62 @@ mod tests {
             Some(q) => format!("{q:?}"),
             None => "agent".into(),
         }
+    }
+
+    /// The same words on Linux and on a Mac: their own apps, folders and list of what is installed.
+    #[test]
+    fn on_linux_and_on_a_mac() {
+        use crate::os::De;
+        let list = |os, l: &[(&str, &str)]| AppIndex::listed(os, l.iter().map(|(n, i)| (n.to_string(), i.to_string())).collect());
+        let mac = list(Os::Mac, &[
+            ("Hesap Makinesi", "com.apple.calculator"), ("Sistem Ayarları", "com.apple.systempreferences"), ("TextEdit", "com.apple.TextEdit"), ("Notlar", "com.apple.Notes"), ("Finder", "com.apple.finder"),
+            ("Terminal", "com.apple.Terminal"), ("Spotify", "com.spotify.client"), ("Google Chrome", "com.google.Chrome"), ("Google Chrome Helper", "com.google.Chrome.helper"), ("Uninstall Foo", "foo.uninstall"), ("Blender", "org.blenderfoundation.blender"),
+        ]);
+        let linux = list(Os::Linux(De::Gnome), &[
+            ("Calculator", "org.gnome.Calculator.desktop"), ("Settings", "org.gnome.Settings.desktop"), ("Text Editor", "org.gnome.TextEditor.desktop"), ("Files", "org.gnome.Nautilus.desktop"), ("Terminal", "org.gnome.Terminal.desktop"),
+            ("Firefox", "firefox.desktop"), ("Spotify", "spotify_spotify.desktop"), ("LibreOffice Writer", "libreoffice-writer.desktop"),
+        ]);
+        assert!(!mac.apps.iter().any(|a| a.name.contains("Helper") || a.name.contains("Uninstall")), "{:?}", mac.apps);
+        // (a scheme says nothing there: the list does)
+        let has = |_: &str| true;
+        let app = |t: &str, i: &AppIndex| match plan(t, i, &has) {
+            Some(Quick::App { search, .. }) => search,
+            Some(Quick::Folder { path, .. }) => path,
+            Some(Quick::Site { url, .. }) => url,
+            q => format!("{q:?}"),
+        };
+        for (t, m, l) in [
+            ("hesap makinesini aç", "Hesap Makinesi", "Calculator"),
+            ("ayarları aç", "Sistem Ayarları", "Settings"),
+            ("not defterini aç", "TextEdit", "Text Editor"),
+            ("dosya gezginini aç", "Finder", "Files"),
+            ("open settings", "Sistem Ayarları", "Settings"),
+            ("Spotify'ı aç", "Spotify", "Spotify"),
+            ("indirilenleri aç", "dir:Downloads", "dir:Downloads"),
+            ("çöp kutusunu aç", "dir:Trash", "dir:Trash"),
+            // the agent opens a terminal, after asking
+            ("terminali aç", "None", "None"),
+        ] {
+            assert_eq!((app(t, &mac).as_str(), app(t, &linux).as_str()), (m, l), "{t}");
+        }
+        assert_eq!(app("notları aç", &mac), "Notlar");
+        assert_eq!(app("Blender'ı aç", &mac), "Blender");
+        // what is not there is not opened: neither Windows' tool nor its settings page
+        for t in ["görev yöneticisini aç", "kamerayı aç"] {
+            assert_eq!(app(t, &linux), "None", "{t}");
+        }
+        // whatever it is called, and by its id
+        assert_eq!(linux.to_launch("calculator").map(|a| a.path.as_str()), Some("org.gnome.Calculator.desktop"));
+        assert_eq!(linux.to_launch("hesap makinesi").map(|a| a.path.as_str()), Some("org.gnome.Calculator.desktop"));
+        assert_eq!(mac.to_launch("system settings").map(|a| a.path.as_str()), Some("com.apple.systempreferences"));
+        assert_eq!(mac.to_launch("chrome").map(|a| a.path.as_str()), Some("com.google.Chrome"));
+        assert!(mac.to_launch("photoshop").is_none());
+        // a window of it, by any of its names
+        match plan("hesap makinesini kapat", &linux, &has) {
+            Some(Quick::Win { hint, .. }) => assert!(hits("org.gnome.calculator", &hint) && hits("hesap makinesi", &hint) && !hits("firefox", &hint)),
+            q => panic!("{q:?}"),
+        }
+        assert!(!hits("firefox", "") && hits("gnome-calculator", "calculator"));
     }
 
     #[test]

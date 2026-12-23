@@ -137,8 +137,7 @@ const SURE_FIRST: Duration = Duration::from_millis(1500);
 /// The y below which a browser's page begins (its tabs and address bar are above); 0 = no browser.
 pub(crate) fn strip_of(front: Option<&phase_types::WindowInfo>, r: Rect) -> i32 {
     let Some(w) = front else { return 0 };
-    let p = quick::fold(w.process.trim_end_matches(".exe"));
-    if quick::BROWSER_PROCESSES.iter().any(|b| p == *b || p.starts_with(b)) && r.h > 300 && w.rect.y <= r.y { r.y + 70 } else { 0 }
+    if crate::os::is_browser(&w.process) && r.h > 300 && w.rect.y <= r.y { r.y + 70 } else { 0 }
 }
 
 impl Engine {

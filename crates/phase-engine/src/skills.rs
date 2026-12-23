@@ -15,6 +15,7 @@
 //! - What the agent should know, in a few lines.
 //! ```
 
+use crate::os::Os;
 use crate::quick::fold;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -35,6 +36,34 @@ const BUILT_IN: &[&str] = &[
     include_str!("../../../skills/windows-settings.md"),
     include_str!("../../../skills/feeds.md"),
 ];
+
+/// On these two the ways of Windows are of no use; the others need only its shortcuts translated.
+const NOT_ELSEWHERE: &[&str] = &["files", "windows-settings"];
+const LINUX_ONES: &[&str] = &[include_str!("../../../skills/linux/files.md"), include_str!("../../../skills/linux/linux-settings.md")];
+const MAC_ONES: &[&str] = &[include_str!("../../../skills/mac/files.md"), include_str!("../../../skills/mac/mac-settings.md")];
+
+/// The built-in ones for `os`.
+fn built_in(os: Os) -> Vec<Skill> {
+    let all = BUILT_IN.iter().filter_map(|b| parse(b, "", false));
+    let own: &[&str] = match os {
+        Os::Windows => return all.collect(),
+        Os::Linux(_) => LINUX_ONES,
+        Os::Mac => MAC_ONES,
+    };
+    let mut v: Vec<Skill> = all.filter(|s| !NOT_ELSEWHERE.contains(&s.name.as_str())).map(|s| Skill { body: os.text(&s.body), ..s }).collect();
+    if os.mac() {
+        // Excel keeps these on the Control key there
+        for (a, b) in [("cmd+g (Excel) or the name box", "the name box"), ("cmd+t makes it a table", "ctrl+t makes it a table"), ("alt+f1", "the Insert menu"), ("Word, Docs, Notepad, the mail's body). None named: Notepad.", "Word, Pages, Docs, TextEdit, the mail's body). None named: TextEdit."), ("Paint: pick", "In a drawing app: pick")] {
+            v.iter_mut().for_each(|s| s.body = s.body.replace(a, b));
+        }
+    } else {
+        for (a, b) in [("Word, Docs, Notepad, the mail's body). None named: Notepad.", "Writer, Docs, a text editor, the mail's body). None named: the text editor."), ("Paint: pick", "In a drawing app: pick"), ("alt+f1", "the Insert menu")] {
+            v.iter_mut().for_each(|s| s.body = s.body.replace(a, b));
+        }
+    }
+    v.extend(own.iter().filter_map(|b| parse(b, "", false)));
+    v
+}
 
 /// A skill longer than this would slow every turn down.
 const MAX_CHARS: usize = 4000;
@@ -96,22 +125,24 @@ fn own(dir: &Path) -> Vec<Skill> {
 
 /// All of them, the user's own first.
 pub fn all(data_dir: &Path) -> Vec<Skill> {
-    static SEEN: Mutex<Option<(PathBuf, Instant, Vec<Skill>)>> = Mutex::new(None);
+    all_on(data_dir, Os::Windows)
+}
+
+pub fn all_on(data_dir: &Path, os: Os) -> Vec<Skill> {
+    static SEEN: Mutex<Option<(PathBuf, Os, Instant, Vec<Skill>)>> = Mutex::new(None);
     let dir = folder(data_dir);
-    if let Some((d, t, v)) = SEEN.lock().as_ref() {
-        if *d == dir && t.elapsed() < Duration::from_secs(5) {
+    if let Some((d, o, t, v)) = SEEN.lock().as_ref() {
+        if *d == dir && *o == os && t.elapsed() < Duration::from_secs(5) {
             return v.clone();
         }
     }
     let mut v = own(&dir);
-    for b in BUILT_IN {
-        if let Some(s) = parse(b, "", false) {
-            if !v.iter().any(|x| x.name.eq_ignore_ascii_case(&s.name)) {
-                v.push(s);
-            }
+    for s in built_in(os) {
+        if !v.iter().any(|x| x.name.eq_ignore_ascii_case(&s.name)) {
+            v.push(s);
         }
     }
-    *SEEN.lock() = Some((dir, Instant::now(), v.clone()));
+    *SEEN.lock() = Some((dir, os, Instant::now(), v.clone()));
     v
 }
 
@@ -141,9 +172,13 @@ fn score(s: &Skill, line: &str, words: &[&str]) -> usize {
 
 /// The (at most two) skills a task needs.
 pub fn fitting(data_dir: &Path, task: &str) -> Vec<Skill> {
+    fitting_on(data_dir, task, Os::Windows)
+}
+
+pub fn fitting_on(data_dir: &Path, task: &str, os: Os) -> Vec<Skill> {
     let line = fold(task).replace('\'', "");
     let words: Vec<&str> = line.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
-    let mut v: Vec<(usize, Skill)> = all(data_dir).into_iter().map(|s| (score(&s, &line, &words), s)).filter(|(n, _)| *n > 0).collect();
+    let mut v: Vec<(usize, Skill)> = all_on(data_dir, os).into_iter().map(|s| (score(&s, &line, &words), s)).filter(|(n, _)| *n > 0).collect();
     v.sort_by_key(|x| std::cmp::Reverse(x.0));
     // the second one only when it fits about as well
     let best = v.first().map(|x| x.0).unwrap_or(0);
@@ -151,8 +186,8 @@ pub fn fitting(data_dir: &Path, task: &str) -> Vec<Skill> {
 }
 
 /// For the agent's task ("" = none fits).
-pub(crate) fn hint(data_dir: &Path, task: &str) -> String {
-    let v = fitting(data_dir, task);
+pub(crate) fn hint(data_dir: &Path, task: &str, os: Os) -> String {
+    let v = fitting_on(data_dir, task, os);
     if v.is_empty() {
         return String::new();
     }
@@ -161,20 +196,25 @@ pub(crate) fn hint(data_dir: &Path, task: &str) -> String {
 }
 
 /// For the settings.
-pub fn listing(data_dir: &Path) -> Value {
+pub fn listing(data_dir: &Path, os: Os) -> Value {
     json!({
         "folder": folder(data_dir).to_string_lossy(),
-        "skills": all(data_dir).iter().map(|s| json!({"name": s.name, "title": s.title, "title_tr": s.title_tr, "own": s.own, "when": s.when.iter().take(6).collect::<Vec<_>>()})).collect::<Vec<_>>(),
+        "skills": all_on(data_dir, os).iter().map(|s| json!({"name": s.name, "title": s.title, "title_tr": s.title_tr, "own": s.own, "when": s.when.iter().take(6).collect::<Vec<_>>()})).collect::<Vec<_>>(),
     })
 }
 
 /// The user's folder, made with an example in it.
-pub fn make_folder(data_dir: &Path) -> std::io::Result<PathBuf> {
+pub fn make_folder(data_dir: &Path, os: Os) -> std::io::Result<PathBuf> {
     let dir = folder(data_dir);
     std::fs::create_dir_all(&dir)?;
     let readme = dir.join("README.md");
     if !readme.exists() {
-        std::fs::write(&readme, include_str!("skills_readme.md"))?;
+        let settings = match os {
+            Os::Windows => "windows-settings",
+            Os::Linux(_) => "linux-settings",
+            Os::Mac => "mac-settings",
+        };
+        std::fs::write(&readme, include_str!("skills_readme.md").replace("windows-settings", settings))?;
     }
     Ok(dir)
 }
@@ -187,6 +227,28 @@ mod tests {
     fn the_built_in_ones_are_whole() {
         let v: Vec<Skill> = BUILT_IN.iter().map(|b| parse(b, "", false).expect("a built-in skill")).collect();
         assert!(v.len() >= 12 && v.iter().all(|s| s.when.len() > 5 && s.body.len() > 200 && s.body.len() < 2200 && !s.title_tr.is_empty()));
+    }
+
+    #[test]
+    fn each_system_has_its_own() {
+        use crate::os::De;
+        let names = |os| built_in(os).into_iter().map(|s| s.name).collect::<Vec<_>>();
+        let (w, m, l) = (names(Os::Windows), names(Os::Mac), names(Os::Linux(De::Kde)));
+        assert!(w.len() == m.len() && w.len() == l.len() && w.iter().any(|n| n == "windows-settings") && m.iter().any(|n| n == "mac-settings") && l.iter().any(|n| n == "linux-settings"));
+        for os in [Os::Mac, Os::Linux(De::Kde)] {
+            for s in built_in(os) {
+                assert!(s.when.len() > 5 && s.body.len() > 200 && s.body.len() < 2200, "{}", s.name);
+                for no in ["win+", "File Explorer", "Notepad", "shell:", "Windows"] {
+                    assert!(!s.body.contains(no), "{os:?} {}: {no}", s.name);
+                }
+                let own_ctrl = s.body.replace("ctrl+t makes it a table", "");
+                assert!(!os.mac() || !own_ctrl.contains("ctrl+"), "{}", s.name);
+            }
+        }
+        let d = std::env::temp_dir().join(format!("phase-skills-{}", crate::util::short_id()));
+        let first = |t: &str, os| fitting_on(&d, t, os).first().map(|s| s.name.clone()).unwrap_or_default();
+        assert_eq!((first("Bluetooth'u aç", Os::Mac), first("Bluetooth'u aç", Os::Linux(De::Gnome)), first("Bluetooth'u aç", Os::Windows)), ("mac-settings".into(), "linux-settings".into(), "windows-settings".to_string()));
+        assert!(hint(&d, "indirilenler klasörünü düzenle", Os::Mac).contains("Finder"));
     }
 
     #[test]

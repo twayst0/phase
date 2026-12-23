@@ -35,7 +35,7 @@ jobs:
       - name: Build
         run: cargo build -p phase-linux --example probe && cargo build -p phase-app
       - name: Tests
-        run: cargo test -p phase-linux -p phase-draw -p phase-types -p phase-app
+        run: cargo test -p phase-linux -p phase-draw -p phase-types -p phase-app -p phase-engine
       - name: X11, the parts
         run: bash scripts/ci/x11.sh ./target/debug/examples/probe
       - name: X11, the program
@@ -74,7 +74,7 @@ jobs:
       - name: Build
         run: cargo build -p phase-mac --example probe && cargo build -p phase-app
       - name: Tests
-        run: cargo test -p phase-mac -p phase-draw -p phase-types -p phase-app
+        run: cargo test -p phase-mac -p phase-draw -p phase-types -p phase-app -p phase-engine
       - name: The parts
         run: ./target/debug/examples/probe
       - name: The program

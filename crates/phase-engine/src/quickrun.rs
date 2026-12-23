@@ -7,7 +7,8 @@
 use crate::exec::BatchCtx;
 use crate::instant::Need;
 use crate::observe::Observation;
-use crate::quick::{self, fold, ocr_phrases, pick_element_scored, Quick, BROWSER_PROCESSES};
+use crate::os;
+use crate::quick::{self, fold, hits, ocr_phrases, pick_element_scored, Quick, BROWSER_PROCESSES};
 use crate::tube;
 use crate::Engine;
 use phase_types::{Rect, WindowInfo};
@@ -35,12 +36,11 @@ pub(crate) struct OcrSeen {
 }
 
 fn stem(process: &str) -> String {
-    fold(process.trim_end_matches(".exe").trim_end_matches(".EXE"))
+    os::stem(process)
 }
 
 pub(crate) fn is_browser(w: &WindowInfo) -> bool {
-    let p = stem(&w.process);
-    BROWSER_PROCESSES.iter().any(|b| p == *b || p.starts_with(b))
+    os::is_browser(&w.process)
 }
 
 /// What a browser's title says about the page: without "(5) " in front and the browser's name.
@@ -54,7 +54,7 @@ pub(crate) fn page_of(title: &str) -> &str {
 }
 
 fn matches_hint(w: &WindowInfo, hint: &str) -> bool {
-    !hint.is_empty() && (stem(&w.process).contains(hint) || fold(&w.title).contains(hint))
+    hits(&stem(&w.process), hint) || hits(&fold(&w.title), hint)
 }
 
 impl Engine {
@@ -76,6 +76,7 @@ impl Engine {
     pub(crate) async fn q_act_as(&self, v: Value, obs: Option<Arc<Observation>>, last: bool) -> Result<(), QErr> {
         let mut ctx = BatchCtx::new(obs);
         ctx.next_done = last;
+        let v = self.own_action(v).map_err(QErr::Failed)?;
         match self.run_one(&v, &mut ctx).await {
             Err(_) => Err(QErr::Stopped),
             Ok(r) if r["status"] == "ok" => Ok(()),
@@ -83,6 +84,16 @@ impl Engine {
                 r.get("error").or_else(|| r.get("reason")).and_then(|x| x.as_str()).unwrap_or("action failed").to_string(),
             )),
         }
+    }
+
+    /// A step phase thought of itself: its shortcut as it is pressed on this desktop.
+    fn own_action(&self, mut v: Value) -> Result<Value, String> {
+        if v["type"] == "key" {
+            if let Some(k) = v["keys"].as_str() {
+                v["keys"] = json!(self.own_keys(k)?);
+            }
+        }
+        Ok(v)
     }
 
     /// The taskbar button whose name contains `hint` (elements outside the work area).
@@ -146,21 +157,29 @@ impl Engine {
         let obs = self.quick_obs().await;
         let work = self.quick_work();
         // (its own window before a page that has its name in the title)
-        let own = |w: &&WindowInfo| !hint.is_empty() && stem(&w.process).contains(hint);
-        let open = obs.snap.windows.iter().find(own).or_else(|| obs.snap.windows.iter().find(|w| matches_hint(w, hint))).cloned();
+        let own = |w: &&WindowInfo| hits(&stem(&w.process), hint);
+        // outside Windows a hint has several everyday words in it ("notes", "calendar"): a page called
+        // so is not the app
+        let page = |w: &&WindowInfo| !self.os().windows() && is_browser(w);
+        let open = obs.snap.windows.iter().find(own).or_else(|| obs.snap.windows.iter().find(|w| matches_hint(w, hint) && !page(w))).cloned();
         if let Some(w) = open {
-            if w.foreground || stem(&obs.snap.active_process).contains(hint) {
+            if w.foreground || hits(&stem(&obs.snap.active_process), hint) {
                 return Ok(()); // already in front
             }
             if self.to_front(&w, hint).await? {
                 return Ok(());
+            }
+            if !self.os().windows() {
+                // the system brings the window of an app that runs to the front
+                return self.q_act(json!({"type": "launch", "app": search}), None).await;
             }
             return match Self::taskbar_button(&obs, hint, work) {
                 Some(id) => self.q_act(json!({"type": "click", "id": id}), Some(obs.clone())).await,
                 None => Err(QErr::Failed(format!("{} did not come to the front", w.title))),
             };
         }
-        if let Some(id) = Self::taskbar_button(&obs, hint, work) {
+        // (outside the work area there is a menu bar or a panel elsewhere, not a button per app)
+        if let Some(id) = Self::taskbar_button(&obs, hint, work).filter(|_| self.os().windows()) {
             self.q_act(json!({"type": "click", "id": id}), Some(obs.clone())).await?;
             self.wait_front(hint, 6000).await;
             return Ok(());
@@ -181,6 +200,10 @@ impl Engine {
             "vivaldi" => &["vivaldi"],
             "browser" => &["yandex"],
             _ => &[],
+        };
+        let words = match (hint, self.os().windows()) {
+            ("chrome", false) => &["google chrome", "chrome", "chromium"],
+            _ => words,
         };
         let cands: Vec<String> = words.iter().map(|w| w.to_string()).collect();
         idx.find(&cands).filter(|(s, _)| *s >= 70).map(|(_, a)| (a.name.clone(), hint.to_string()))
@@ -253,7 +276,7 @@ impl Engine {
                 if !w.foreground {
                     let hint = stem(&w.process);
                     if !self.to_front(&w, &hint).await? {
-                        match Self::taskbar_button(&obs, &hint, work).filter(|_| hint.len() >= 4) {
+                        match Self::taskbar_button(&obs, &hint, work).filter(|_| hint.len() >= 4 && self.os().windows()) {
                             Some(id) => self.q_act(json!({"type": "click", "id": id}), Some(obs.clone())).await?,
                             None => self.q_act(json!({"type": "focus", "pid": w.pid}), None).await?,
                         }
@@ -268,6 +291,21 @@ impl Engine {
                     Some(h) => self.browser_app(h),
                     None => order.iter().find_map(|h| self.browser_app(h)),
                 };
+                if !self.os().windows() && pick.is_none() {
+                    if let Some(h) = wanted {
+                        return Err(QErr::NotFound(format!("{h} (not installed)")));
+                    }
+                }
+                if !self.os().windows() && wanted.is_none() {
+                    // no browser is open: the user's own one, whichever that is
+                    let before = self.front_now().await.map(|w| w.title).unwrap_or_default();
+                    let to = if url.contains("://") { url.to_string() } else { format!("https://{url}") };
+                    self.q_act_as(json!({"type": "launch", "app": to}), None, more).await?;
+                    if more {
+                        self.wait_title(&before, 6000).await;
+                    }
+                    return Ok(());
+                }
                 let (search, hint) = pick.unwrap_or_else(|| ("Microsoft Edge".into(), "msedge".into()));
                 self.quick_app(&search, &hint).await?;
                 self.wait_front(&hint, 9000).await;
@@ -492,6 +530,10 @@ impl Engine {
     }
 
     async fn quick_folder(&self, path: &str) -> Result<(), QErr> {
+        if let Some(name) = path.strip_prefix("dir:") {
+            let to = os::folder_here(self.os(), name);
+            return self.q_act(json!({"type": "launch", "app": to}), None).await;
+        }
         self.q_act(json!({"type": "key", "keys": "win+e"}), None).await?;
         self.wait_front("explorer", 5000).await;
         tokio::time::sleep(Duration::from_millis(300)).await;
@@ -660,6 +702,20 @@ impl Engine {
 
     /// Media keys: straight to the keyboard (no cursor, no run state).
     async fn quick_keys(&self, keys: &str, repeat: u32) -> Result<(), QErr> {
+        // one press is 2 % on Windows and something else elsewhere: the same step for the ear
+        if !self.os().windows() && matches!(keys, "volumeup" | "volumedown") {
+            let b = self.backend.clone();
+            if let Some(v) = tokio::task::spawn_blocking(move || b.volume()).await.ok().flatten() {
+                let step = (repeat * 2) as i32;
+                let to = (v as i32 + if keys == "volumeup" { step } else { -step }).clamp(0, 100) as u8;
+                if self.set_volume(to).await {
+                    if !self.undoing.load(std::sync::atomic::Ordering::SeqCst) {
+                        self.undo_known("volume", crate::undo::Back::Volume(v));
+                    }
+                    return Ok(());
+                }
+            }
+        }
         let b = self.backend.clone();
         let keys = keys.to_string();
         let keys2 = keys.clone();
@@ -686,12 +742,40 @@ impl Engine {
         }
     }
 
-    /// v1.4: a shortcut, a scroll or a window operation on the app in front.
-    async fn quick_do(&self, what: &str, need: Need, last: bool) -> Result<(), QErr> {
+    /// "Masaüstünü göster" where no shortcut does it: every window is minimised.
+    async fn all_away(&self) -> Result<(), QErr> {
+        let b = self.backend.clone();
+        let r = self
+            .uia
+            .run(move || -> anyhow::Result<()> {
+                let mut last = Ok(());
+                for w in b.snapshot(0)?.windows.iter().filter(|w| !w.minimized && !os::is_shell(&w.process) && !os::is_desktop(&w.process, &w.title)) {
+                    let sel = phase_types::WinSel { hwnd: w.hwnd, query: w.title.clone(), ..Default::default() };
+                    last = b.window_op(&sel, phase_types::WinOp::Minimize).map(|_| ());
+                }
+                last
+            })
+            .await;
+        self.undo_known("windows", crate::undo::Back::Unknown);
+        match r {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) | Err(e) => Err(QErr::Failed(format!("{e:#}"))),
+        }
+    }
+
+    /// The volume at once, where the system can; false: the keys have to do it.
+    async fn set_volume(&self, percent: u8) -> bool {
+        let b = self.backend.clone();
+        matches!(tokio::task::spawn_blocking(move || b.set_volume(percent)).await, Ok(Ok(())))
+    }
+
+    /// v1.4: a shortcut, a scroll or a window operation on the app in front. `said`: the user named
+    /// the keys themself.
+    async fn quick_do(&self, what: &str, need: Need, last: bool, said: bool) -> Result<(), QErr> {
         let Some((_, wins)) = self.quick_windows().await else { return Err(QErr::Failed("cannot read the windows".into())) };
         let front = wins.iter().find(|w| w.foreground).cloned().unwrap_or_default();
         // File Explorer has tabs, back and forward too
-        let browser = is_browser(&front) || (stem(&front.process) == "explorer" && !front.title.is_empty());
+        let browser = is_browser(&front) || (os::is_files(&front.process) && !front.title.is_empty());
         let fits = match need {
             Need::Any => true,
             Need::Browser => browser,
@@ -715,7 +799,17 @@ impl Engine {
             let b = self.backend.clone();
             self.uia.run(move || b.focused_element()).await.ok().flatten().is_some_and(|f| matches!(f.role.as_str(), "edit" | "combobox"))
         };
+        if what == "key:win+d" && self.own_keys("win+d").is_err() {
+            return self.all_away().await;
+        }
         let act = match kind {
+            "key" if matches!(arg, "win+left" | "win+right") && !self.os().snaps() => {
+                // no shortcut for it on this desktop: the window goes to its half
+                let w = self.quick_work();
+                let (sp, x) = (self.default_space(), if arg == "win+left" { w.x } else { w.x + w.w / 2 });
+                let ((x1, y1), (x2, y2)) = (sp.to_model(x as f64, w.y as f64), sp.to_model((x + w.w / 2) as f64, (w.y + w.h) as f64));
+                json!({"type": "window", "op": "move", "window": front.title, "x": x1, "y": y1, "w": x2 - x1, "h": y2 - y1})
+            }
             "key" => json!({"type": "key", "keys": arg}),
             "scroll" => {
                 let (dir, n) = arg.split_once(':').unwrap_or((arg, "7"));
@@ -744,6 +838,15 @@ impl Engine {
         if let Ok(a) = crate::actions::normalize_action(&act) {
             self.safety.lock().remember_allow(&a, None);
         }
+        if said {
+            let mut ctx = BatchCtx::new(None);
+            ctx.next_done = last;
+            return match self.run_one(&act, &mut ctx).await {
+                Err(_) => Err(QErr::Stopped),
+                Ok(r) if r["status"] == "ok" => Ok(()),
+                Ok(r) => Err(QErr::Failed(r["error"].as_str().or(r["reason"].as_str()).unwrap_or("action failed").to_string())),
+            };
+        }
         self.q_act_as(act, None, last).await
     }
 
@@ -751,7 +854,7 @@ impl Engine {
     async fn quick_win(&self, op: &str, hint: &str, last: bool) -> Result<(), QErr> {
         let Some((_, wins)) = self.quick_windows().await else { return Err(QErr::Failed("cannot read the windows".into())) };
         // by its process; the title only for apps that run in another one's (a Store app)
-        let own: Vec<&WindowInfo> = wins.iter().filter(|w| stem(&w.process).contains(hint)).collect();
+        let own: Vec<&WindowInfo> = wins.iter().filter(|w| hits(&stem(&w.process), hint)).collect();
         let mine = if own.is_empty() { wins.iter().filter(|w| !is_browser(w) && matches_hint(w, hint)).collect() } else { own };
         let w = match mine.as_slice() {
             [w] => (*w).clone(),
@@ -769,6 +872,12 @@ impl Engine {
     pub(crate) async fn quick_volume(&self, percent: u8) -> Result<(), QErr> {
         let (b, undoing) = (self.backend.clone(), self.undoing.load(std::sync::atomic::Ordering::SeqCst));
         let was = if undoing { None } else { tokio::task::spawn_blocking(move || b.volume()).await.ok().flatten() };
+        if self.set_volume(percent).await {
+            if !undoing {
+                self.undo_known("volume", was.map(crate::undo::Back::Volume).unwrap_or(crate::undo::Back::Unknown));
+            }
+            return Ok(());
+        }
         let b = self.backend.clone();
         let r = self
             .uia
@@ -830,6 +939,15 @@ impl Engine {
             self.end().await;
             self.undoing.store(false, std::sync::atomic::Ordering::SeqCst);
             return r;
+        }
+        // nothing here does the same: said, not tried
+        if let [Quick::Do { what, .. }] = steps {
+            let own_way = matches!(what.as_str(), "key:win+left" | "key:win+right" | "key:win+d");
+            if let Some(k) = what.strip_prefix("key:").filter(|_| !own_way && !crate::instant::as_said(&steps[0])) {
+                if let Err(t) = self.own_keys(k) {
+                    return Ok(t);
+                }
+            }
         }
         self.undo.lock().open(task);
         if let [Quick::Keys { keys, repeat, .. }] = steps {
@@ -898,7 +1016,7 @@ impl Engine {
                     self.quick_click(cands, *side, *strict, wait).await
                 }
                 Quick::Keys { keys, repeat, .. } => self.quick_keys(keys, *repeat).await,
-                Quick::Do { what, need, .. } => self.quick_do(what, *need, i + 1 == steps.len()).await,
+                Quick::Do { what, need, .. } => self.quick_do(what, *need, i + 1 == steps.len(), crate::instant::as_said(q)).await,
                 Quick::Win { op, hint, .. } => self.quick_win(op, hint, i + 1 == steps.len()).await,
                 Quick::Volume { percent } => self.quick_volume(*percent).await,
                 Quick::Bar { place } => {

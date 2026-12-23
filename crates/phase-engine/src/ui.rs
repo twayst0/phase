@@ -257,11 +257,11 @@ pub(crate) async fn handle(e: &Engine, msg: Value) -> Option<Value> {
         }
         // phase 1: the skills in the settings, and the user's own folder of them
         "skills" => {
-            let mut v = crate::skills::listing(&e.data_dir);
+            let mut v = crate::skills::listing(&e.data_dir, e.os());
             v["type"] = json!("skills");
             Some(v)
         }
-        "skills_open" => match crate::skills::make_folder(&e.data_dir) {
+        "skills_open" => match crate::skills::make_folder(&e.data_dir, e.os()) {
             Ok(dir) => {
                 let b = e.backend.clone();
                 let _ = tokio::task::spawn_blocking(move || b.shell_open(&dir.to_string_lossy())).await;
@@ -501,7 +501,7 @@ impl Engine {
         // v1.4: the app or site it is about comes up while nobody has to think about it (v1.9: it may
         // have come up while the user was speaking)
         if quick_on && !e.led() && !text.trim_end().ends_with('?') {
-            let idx = e.apps.lock().clone().unwrap_or_default();
+            let idx = e.app_index();
             let b = e.backend.clone();
             if let Some(q) = crate::quick::prelude(text, &idx, &|s| b.has_url_handler(s)) {
                 e.early_off();
@@ -553,7 +553,7 @@ impl Engine {
             if let Some(steps) = self.plan_all(text) {
                 return say("quick", crate::quick::patience(&steps));
             }
-            let idx = self.apps.lock().clone().unwrap_or_default();
+            let idx = self.app_index();
             let b = self.backend.clone();
             if let Some(q) = crate::quick::prelude(text, &idx, &|s| b.has_url_handler(s)).filter(|_| !text.trim_end().ends_with('?')) {
                 // it begins with bringing that app up: now (v1.9), and the agent gets the task as

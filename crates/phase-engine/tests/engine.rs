@@ -18,7 +18,15 @@ fn tmpdir(tag: &str) -> PathBuf {
     d
 }
 
+/// The agents installed on this computer must not hear of a test: they would work on its real screen.
+fn no_real_agents() {
+    for k in ["PHASE_AGY_PATH", "PHASE_CLAUDE_PATH", "PHASE_CODEX_PATH", "PHASE_GEMINI_PATH"] {
+        std::env::set_var(k, "none");
+    }
+}
+
 fn engine(ui: bool) -> (Arc<Engine>, Arc<FakeDesktop>) {
+    no_real_agents();
     let fake = phase_engine::fake::desktop();
     let e = Engine::new(EngineOptions {
         backend: fake.clone(),

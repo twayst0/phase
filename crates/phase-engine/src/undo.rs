@@ -12,7 +12,8 @@
 //! agent looks at it instead of phase pressing Ctrl+Z into the user's own work.
 
 use crate::actions::Action;
-use crate::quick::{fold, BROWSER_PROCESSES};
+use crate::os::Os;
+use crate::quick::fold;
 use crate::quickrun::QErr;
 use crate::Engine;
 use phase_types::{WinOp, WinSel, WindowInfo};
@@ -142,18 +143,16 @@ impl Journal {
 }
 
 fn browser(w: &WindowInfo) -> bool {
-    let p = fold(w.process.trim_end_matches(".exe"));
-    BROWSER_PROCESSES.iter().any(|b| p == *b || p.starts_with(b))
+    crate::os::is_browser(&w.process)
 }
 
 fn explorer(w: &WindowInfo) -> bool {
-    w.process.eq_ignore_ascii_case("explorer.exe")
+    crate::os::is_files(&w.process)
 }
 
 /// The desktop, the taskbar, the Start menu: no window to go back to.
 fn shell(w: &WindowInfo) -> bool {
-    let p = w.process.to_lowercase();
-    w.hwnd == 0 || (p == "explorer.exe" && matches!(w.title.trim(), "" | "Program Manager")) || ["startmenuexperiencehost", "searchapp", "searchhost", "searchui", "shellexperiencehost"].iter().any(|x| p.starts_with(x))
+    w.hwnd == 0 || crate::os::is_desktop(&w.process, &w.title) || crate::os::is_shell(&w.process)
 }
 
 /// A title without what changes by itself: "(3) Gelen Kutusu — Opera" = "Gelen Kutusu — Opera".
@@ -278,18 +277,28 @@ fn way_back(a: &Action, role: &str, changed: Option<bool>, at: Option<(i32, i32)
 }
 
 impl Deed {
-    /// The way back, last step first; None when a step has none.
+    /// The way back, last step first; None when a step has none. Worked out in phase's own words
+    /// for the shortcuts ([`Os::plain`]); [`Engine::press`] presses them as they are here.
+    #[cfg(test)]
     fn way(&mut self) -> Option<Vec<(Back, WindowInfo, WindowInfo, u64)>> {
+        self.way_on(Os::Windows)
+    }
+
+    fn way_on(&mut self, os: Os) -> Option<Vec<(Back, WindowInfo, WindowInfo, u64)>> {
         let mut prev: Option<String> = None;
         let mut out = Vec::new();
         for s in &mut self.steps {
             let after = s.after.clone().unwrap_or_else(|| s.before.clone());
-            let back = match (&s.back, &s.action) {
+            let mut action = s.action.clone();
+            if let Some(a) = action.as_mut().filter(|a| a.kind == "key" && !os.windows()) {
+                a.keys = os.plain(&a.keys);
+            }
+            let back = match (&s.back, &action) {
                 (Some(b), _) => b.clone(),
                 (None, Some(a)) => way_back(a, &s.role, s.changed, s.at, &s.before, &after, &s.known, prev.as_deref()),
                 _ => Back::Unknown,
             };
-            prev = s.action.as_ref().filter(|a| a.kind == "key").map(|a| a.keys.to_lowercase());
+            prev = action.as_ref().filter(|a| a.kind == "key").map(|a| a.keys.to_lowercase());
             log::info!("undo: {} ← {back:?}", s.what);
             match back {
                 Back::Unknown => return None,
@@ -332,7 +341,7 @@ impl Engine {
         }
         let w = self.in_front().await?;
         self.undo.lock().arrived(&w);
-        let opens = matches!(a.kind, "click" | "launch" | "focus") || (a.kind == "key" && a.keys.to_lowercase().contains("enter")) || (a.kind == "type" && a.enter) || (a.kind == "key" && a.keys.to_lowercase().starts_with("win"));
+        let opens = matches!(a.kind, "click" | "launch" | "focus") || (a.kind == "key" && a.keys.to_lowercase().contains("enter")) || (a.kind == "type" && a.enter) || (a.kind == "key" && self.os().plain(&a.keys).starts_with("win"));
         let known = if opens {
             let seen = self.last_obs.lock().as_ref().filter(|o| o.at.elapsed() < Duration::from_secs(12)).map(|o| o.snap.windows.clone());
             let list = match seen {
@@ -392,7 +401,7 @@ impl Engine {
     }
 
     async fn press(&self, k: &str, n: u32) -> Result<(), QErr> {
-        let (b, k) = (self.backend.clone(), k.to_string());
+        let (b, k) = (self.backend.clone(), self.own_keys(k).map_err(QErr::Failed)?);
         let r = self
             .screen
             .run(move || -> anyhow::Result<()> {
@@ -515,13 +524,14 @@ impl Engine {
             return Ok(t);
         };
         let done: Vec<String> = d.steps.iter().map(|s| s.what.clone()).collect();
+        let how = self.os().text("a message that was sent → unsend / delete that message; a tab that was closed → ctrl+shift+t; a page that was opened → alt+left or close its tab; typed text → ctrl+z; a window that was opened → close it; a file that was moved or deleted in Explorer → ctrl+z there; a switch that was flipped → flip it back.");
         *self.undo_brief.lock() = Some(format!(
-            "[“{}” — the user wants what you did last taken back. The instruction was “{}”; done for it, in this order: {}. Undo exactly these effects on the screen, the last one first, and nothing else: a message that was sent → unsend / delete that message; a tab that was closed → ctrl+shift+t; a page that was opened → alt+left or close its tab; typed text → ctrl+z; a window that was opened → close it; a file that was moved or deleted in Explorer → ctrl+z there; a switch that was flipped → flip it back. Steps that changed nothing need no undoing. If it cannot be undone, say so in `done`.]",
+            "[“{}” — the user wants what you did last taken back. The instruction was “{}”; done for it, in this order: {}. Undo exactly these effects on the screen, the last one first, and nothing else: {how} Steps that changed nothing need no undoing. If it cannot be undone, say so in `done`.]",
             self.say("Undo", "Geri al"),
             d.task.chars().take(200).collect::<String>(),
             done.join("; ")
         ));
-        let Some(way) = d.way() else { return Err(QErr::Failed("one of its steps has no known way back".into())) };
+        let Some(way) = d.way_on(self.os()) else { return Err(QErr::Failed("one of its steps has no known way back".into())) };
         let mut r = Ok(());
         for (i, (back, before, after, seen)) in way.iter().enumerate() {
             if self.control.should_abort() {
@@ -699,5 +709,36 @@ mod tests {
         j.push(step(Back::Unknown));
         assert!(j.take().unwrap().way().is_none());
         assert_eq!(plain("(3) Gelen Kutusu - Gmail"), plain("(12) Gelen Kutusu - Gmail"));
+    }
+
+    /// What was pressed is known by its Mac name, and the way back is in phase's own words.
+    #[test]
+    fn a_macs_shortcuts_are_understood() {
+        let step = |k: &str| Step {
+            what: k.into(),
+            action: Some(crate::actions::normalize_action_on(&json!({"type": "key", "keys": k}), Os::Mac).unwrap()),
+            role: String::new(),
+            changed: Some(true),
+            at: None,
+            before: win(1, "a", "Safari"),
+            known: vec![],
+            after: None,
+            back: None,
+            keys: 0,
+        };
+        let way = |k: &str, os: Os| {
+            let mut j = Journal::default();
+            j.open("x");
+            j.push(step(k));
+            let mut d = j.take()?;
+            let first = d.way_on(os).map(|w| w.len());
+            assert_eq!(first, d.way_on(os).map(|w| w.len()), "asked twice, the same");
+            d.way_on(os).and_then(|w| w.into_iter().next()).map(|w| w.0)
+        };
+        assert_eq!(way("cmd+w", Os::Mac), Some(keys("ctrl+shift+t", 1)));
+        assert_eq!(way("command+[", Os::Mac), Some(Back::Keys { keys: "alt+right".into(), repeat: 1, typed: false, title: true }));
+        assert_eq!(way("cmd+z", Os::Mac), Some(Back::Keys { keys: "ctrl+y".into(), repeat: 1, typed: true, title: false }));
+        assert_eq!(way("cmd+backspace", Os::Mac), Some(edit(1)));
+        assert_eq!(way("ctrl+w", Os::Mac), None, "Control+W closes no tab there");
     }
 }
