@@ -11,12 +11,42 @@ concurrency:
   group: port-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
+  linux:
+    name: Linux layer on real desktops
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            gstreamer1.0-pipewire tesseract-ocr tesseract-ocr-tur xvfb xfwm4 xfce4-panel mousepad at-spi2-core dbus-x11 x11-utils x11-xserver-utils \
+            sway xwayland imagemagick fonts-dejavu fonts-noto-cjk libgail-common libatk-adaptor
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build -p phase-linux --example probe
+      - name: Tests
+        run: cargo test -p phase-linux -p phase-draw -p phase-types
+      - name: X11
+        run: bash scripts/ci/x11.sh ./target/debug/examples/probe
+      - name: Wayland
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci/sway.sh ./target/debug/examples/probe
+
   probe-mac:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, macos-15, macos-latest]
+        os: [macos-15-intel, macos-26-intel, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -44,18 +74,3 @@ jobs:
           osascript -e 'tell application "System Events" to get name of every window of process "TextEdit"' || true
           osascript -e 'tell application "System Events" to count UI elements of window 1 of process "TextEdit"' || true
           screencapture -x shot.png; ls -l shot.png; sips -g pixelWidth -g pixelHeight shot.png | tail -2
-          ls /Applications | tr '\n' ',' ; echo
-      - uses: actions/upload-artifact@v7
-        with:
-          name: probe-${{ matrix.os }}
-          path: shot.png
-          retention-days: 2
-  probe-linux:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: What can be installed
-        run: |
-          sudo apt-get update -qq
-          apt-cache policy libwebkit2gtk-4.1-dev gnome-shell mutter kwin-wayland sway labwc tesseract-ocr tesseract-ocr-tur gstreamer1.0-pipewire at-spi2-core xdg-desktop-portal-gnome google-chrome-stable | grep -E '^[a-z]|Candidate'
-          which google-chrome chromium firefox microsoft-edge || true

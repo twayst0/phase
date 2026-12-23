@@ -3,11 +3,32 @@ name = "phase-linux"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "phase: Linux platform layer"
+description = "phase: Linux platform layer (X11 and Wayland portals, AT-SPI, XTEST, Tesseract, agent cursor overlay)"
 
-[dependencies]
+[target.'cfg(target_os = "linux")'.dependencies]
 phase-types.workspace = true
 phase-draw.workspace = true
 anyhow.workspace = true
 log.workspace = true
 parking_lot.workspace = true
+serde_json.workspace = true
+libc = "0.2"
+# X11 in plain Rust: capture, windows, XTEST input, raw input events, ARGB overlay windows
+x11rb = { version = "0.13", features = ["xtest", "xinput", "shape", "xfixes", "randr", "composite", "screensaver", "xkb", "resource_manager"] }
+# AT-SPI (accessibility) and the desktop portals speak D-Bus
+tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+zbus = { version = "6", default-features = false, features = ["tokio"] }
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "remote_desktop", "screencast", "global_shortcuts"] }
+# Sway, Hyprland and their kin let programs look and act over Wayland itself
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
+# the portal hands the screen over as a PipeWire stream; WebKitGTK needs GStreamer anyway
+gstreamer = { version = "0.25", features = ["v1_20"] }
+gstreamer-app = { version = "0.25", features = ["v1_20"] }
+# words in scripts the overlay's own fonts do not have
+pango = "0.22"
+pangocairo = "0.22"
+cairo-rs = "0.22"
+arboard = { version = "3.6", features = ["wayland-data-control"] }
