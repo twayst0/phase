@@ -7,7 +7,8 @@ export DISPLAY=:97 XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=XFCE GTK_MODULES=gai
 unset WAYLAND_DISPLAY
 size=1280x800x24
 [ -n "${TWO:-}" ] && size=2560x800x24
-Xvfb $DISPLAY -screen 0 $size +extension Composite +extension RANDR >/dev/null 2>&1 &
+# (-noreset: the monitors would be gone with the first program that ends)
+Xvfb $DISPLAY -noreset -screen 0 $size +extension Composite +extension RANDR >/dev/null 2>&1 &
 xvfb=$!
 for _ in $(seq 50); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.1; done
 if [ -n "${TWO:-}" ]; then

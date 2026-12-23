@@ -92,10 +92,10 @@ if check(field is not None, "its text field is listed there", v):
     check("4711" in v, "typing into it by id", v)
     # by the place in the picture of that monitor
     x, y, w, h = (int(field.group(i)) for i in (2, 3, 4, 5))
-    # its first line: a triple click takes the line
-    r = act({"type": "click", "x": x - w // 2 + 40, "y": y - h // 2 + 8, "count": 3}, {"type": "type", "text": "by its place 815"})
+    # into the middle of the words: what is typed then stands between them
+    r = act({"type": "click", "x": x - w // 2 + 40, "y": y - h // 2 + 8}, {"type": "type", "text": "by its place 815"})
     v = tool("observe", "6-by-place")
-    check("815" in v and "4711" not in v, "a triple click at x,y of that view, and typing over it", r + "\n" + v)
+    check(re.search(r"S\w*.*by its place 815.*4711", v) is not None, "a click at x,y of that view goes right there", r + "\n" + v)
     check("screen changed" in r, "phase noticed the change there", r)
     w = tool("find", query="815")
     check("815" in w, "finding it there", w)

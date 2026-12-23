@@ -26,9 +26,9 @@ const ANY: isize = isize::MIN;
 struct State {
     all: Vec<Monitor>,
     here: usize,
-    /// this one was asked for, or something was done on it, while that window was in front
-    /// ([`ANY`]: whichever comes next)
-    asked: Option<isize>,
+    /// this one was asked for, or something was done on it, while that window was in front, on
+    /// that monitor: as long as both stay so ([`ANY`]: whichever window comes next)
+    asked: Option<(isize, Option<usize>)>,
     /// a new task: the main monitor, unless a window says otherwise
     fresh: bool,
     at: Option<Instant>,
@@ -134,25 +134,26 @@ impl Eye {
             }
             return;
         };
+        let on = most_on(&s.all, w.rect);
         match s.asked {
-            Some(ANY) => {
-                s.asked = Some(w.hwnd);
+            Some((ANY, _)) => {
+                s.asked = Some((w.hwnd, on));
                 return;
             }
-            Some(h) if h == w.hwnd => return,
+            Some((h, o)) if h == w.hwnd && o == on => return,
             _ => s.asked = None,
         }
         if !says(&w) {
             return;
         }
-        if let Some(i) = most_on(&s.all, w.rect).filter(|i| *i != s.here) {
+        if let Some(i) = on.filter(|i| *i != s.here) {
             log::info!("monitors: “{}” is on monitor {}, looking there", w.process, i + 1);
             s.here = i;
         }
     }
 
     /// The agent wants to see this one (0-based), whatever is in front.
-    pub fn ask(&self, i: usize, front: Option<isize>) -> Result<(), String> {
+    pub fn ask(&self, i: usize, front: Option<&WindowInfo>) -> Result<(), String> {
         let mut s = self.st.lock();
         s.at = None;
         self.refresh(&mut s);
@@ -165,7 +166,7 @@ impl Eye {
         }
         if n > 1 {
             s.here = i;
-            s.asked = Some(front.unwrap_or(ANY));
+            s.asked = Some(front.map(|w| (w.hwnd, most_on(&s.all, w.rect))).unwrap_or((ANY, None)));
             s.fresh = false;
         }
         Ok(())
@@ -180,7 +181,7 @@ impl Eye {
         }
         if let Some(i) = s.all.iter().position(|m| m.rect.contains(x, y)).filter(|i| *i != s.here) {
             s.here = i;
-            s.asked = Some(ANY);
+            s.asked = Some((ANY, None));
             s.fresh = false;
         }
     }
@@ -255,7 +256,7 @@ impl Eye {
             }
         }
         if let Some(i) = wins.iter().find(|w| w.foreground).and_then(|w| most_on(&all, w.rect)).filter(|i| *i != here) {
-            let of = in_front(wins, all[here].rect).map(|w| format!("; the elements below are of “{}”, click it before you type", crate::util::clean(&w.title, 50))).unwrap_or_default();
+            let of = in_front(wins, all[here].rect).filter(|w| !w.foreground).map(|w| format!("; the elements below are of “{}”, click it before you type", crate::util::clean(&w.title, 50))).unwrap_or_default();
             out += &format!("\nThe active window is on monitor {}{of}.", i + 1);
         }
         out
@@ -417,10 +418,15 @@ mod tests {
         e.front(Some(&desk));
         assert_eq!(at(&e), 0);
         // asked for: until another window comes up
-        e.ask(1, Some(1)).unwrap();
+        e.ask(1, Some(&a)).unwrap();
         e.front(Some(&a));
         assert_eq!(at(&e), 1);
         e.front(Some(&win(9, "C", Rect::new(10, 10, 800, 600), true)));
+        assert_eq!(at(&e), 0);
+        // … or the one in front goes to another monitor itself
+        e.front(Some(&b));
+        e.ask(1, Some(&b)).unwrap();
+        e.front(Some(&WindowInfo { rect: a.rect, ..b.clone() }));
         assert_eq!(at(&e), 0);
         // a click over there, with a window here still in front for a moment
         e.work_at((1700, 50));

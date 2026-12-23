@@ -650,8 +650,8 @@ impl Engine {
         if self.external_touch() {
             tokio::time::sleep(Duration::from_millis(60)).await;
         }
-        let front = self.front_now().await.map(|w| w.hwnd);
-        self.eye.ask(usize::try_from(n - 1).map_err(|_| "monitor: 1 is the main one, 2 the next".to_string())?, front)
+        let front = self.front_now().await;
+        self.eye.ask(usize::try_from(n - 1).map_err(|_| "monitor: 1 is the main one, 2 the next".to_string())?, front.as_ref())
     }
 
     async fn tool_highlight(&self, args: &Value) -> Vec<Value> {

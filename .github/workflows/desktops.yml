@@ -119,8 +119,12 @@ jobs:
           /tmp/vd > /tmp/vd.txt 2>&1 &
           sleep 5; cat /tmp/vd.txt
           grep -q "two displays" /tmp/vd.txt || exit 1
-          touch /tmp/note.txt
-          python3 scripts/ci/monitors.py target/debug/phase /tmp/two-monitors "open -a TextEdit /tmp/note.txt" TextEdit
+          case "${{ matrix.os }}" in
+            # TextEdit hangs on this image, with or without phase
+            macos-26*) touch /tmp/note.applescript; editor="open -a 'Script Editor' /tmp/note.applescript"; name="Script Editor" ;;
+            *) touch /tmp/note.txt; editor="open -a TextEdit /tmp/note.txt"; name=TextEdit ;;
+          esac
+          python3 scripts/ci/monitors.py target/debug/phase /tmp/two-monitors "$editor" "$name"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
