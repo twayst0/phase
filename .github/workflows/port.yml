@@ -109,6 +109,34 @@ jobs:
           path: /tmp/*.png
           retention-days: 3
 
+  windows:
+    name: Windows is as it was
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal; rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: Build
+        run: cargo build -p phase-app
+      - name: Tests
+        run: cargo test -p phase-win -p phase-draw -p phase-types -p phase-app -p phase-engine
+      - name: The program
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: SHOT=$PWD/pictures/bar-windows.png bash scripts/ci/app.sh target/debug
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures-windows
+          path: pictures
+          retention-days: 3
+
   package:
     name: Packages (${{ matrix.os }})
     strategy:

@@ -16,7 +16,7 @@ for _ in $(seq 150); do [ -f "$PHASE_HOME/engine.json" ] && break; sleep 0.2; do
 for _ in $(seq 100); do grep -q "page ready" "$log" 2>/dev/null && break; sleep 0.2; done
 grep -q "page ready" "$log"; say $? "the page in the bar's window is ready"
 sleep 3
-shot=${SHOT:-/tmp/phase-bar.png}
+shot=${SHOT:-/tmp/phase-bar.png}; mkdir -p "$(dirname "$shot")"
 "$(dirname "$0")/shot.sh" "$shot" && echo "  picture: $shot"
 if command -v xwininfo >/dev/null; then
   # all of the bar has to be on the screen, and its window as large as the page wants it
