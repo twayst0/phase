@@ -399,9 +399,20 @@ pub(crate) struct Found<'a> {
     pub of: usize,
 }
 
+/// One file as it was read, for as long as it stays the same.
+struct Kept {
+    size: u64,
+    at: u64,
+    passages: Vec<Arc<Passage>>,
+    /// a private one is passed over
+    counts: bool,
+    title: Option<String>,
+}
+
 #[derive(Default)]
 pub(crate) struct Index {
-    pub passages: Vec<Passage>,
+    pub passages: Vec<Arc<Passage>>,
+    kept: HashMap<PathBuf, Arc<Kept>>,
     pub notes: usize,
     /// names of the user's own notes, for [[links]]
     pub titles: Vec<String>,
@@ -517,6 +528,29 @@ fn stamp_of(files: &[(PathBuf, u64, u64)]) -> u64 {
 }
 
 impl Index {
+    /// One file.
+    fn one(p: &Path, size: u64, at: u64, mine: &Path) -> Option<Kept> {
+        let b = std::fs::read(p).ok()?;
+        let t = String::from_utf8_lossy(&b);
+        let mut k = Kept { size, at, passages: vec![], counts: false, title: None };
+        if is_private(&t) {
+            return Some(k);
+        }
+        let name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let own = p.starts_with(mine) && (name == "Memory" || name == "Always" || p.parent().is_some_and(|d| d.ends_with("Notes")));
+        k.counts = true;
+        if !own && name.chars().count() >= 3 {
+            k.title = Some(name.clone());
+        }
+        // (what goes along with every task anyway is not looked for)
+        if !(own && name == "Always") {
+            let mut v = Vec::new();
+            cut(&name, &t, own, &mut v);
+            k.passages = v.into_iter().map(Arc::new).collect();
+        }
+        Some(k)
+    }
+
     /// `mine`: the folder phase writes to. `old` comes back when nothing has changed.
     fn read(dir: &Path, mine: &Path, old: Option<&Arc<Index>>) -> Arc<Index> {
         let list = files(dir);
@@ -526,28 +560,19 @@ impl Index {
         }
         let mut ix = Index { stamp, ..Default::default() };
         let mut total = 0;
-        for (p, _, _) in &list {
-            let Ok(b) = std::fs::read(p) else { continue };
-            total += b.len();
+        for (p, size, at) in &list {
+            total += *size as usize;
             if total > MAX_TOTAL {
                 log::info!("brain: more than {} MB of notes; the rest is left out", MAX_TOTAL / 1024 / 1024);
                 break;
             }
-            let t = String::from_utf8_lossy(&b);
-            if is_private(&t) {
-                continue;
-            }
-            let name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            let own = p.starts_with(mine) && (name == "Memory" || name == "Always" || p.parent().is_some_and(|d| d.ends_with("Notes")));
-            ix.notes += 1;
-            if !own && name.chars().count() >= 3 {
-                ix.titles.push(name.clone());
-            }
-            // what goes along with every task anyway
-            if own && name == "Always" {
-                continue;
-            }
-            cut(&name, &t, own, &mut ix.passages);
+            // only what has changed is read again
+            let known = old.and_then(|o| o.kept.get(p)).filter(|k| (k.size, k.at) == (*size, *at)).cloned();
+            let Some(k) = known.or_else(|| Self::one(p, *size, *at, mine).map(Arc::new)) else { continue };
+            ix.notes += k.counts as usize;
+            ix.titles.extend(k.title.clone());
+            ix.passages.extend(k.passages.iter().cloned());
+            ix.kept.insert(p.clone(), k);
         }
         for p in &ix.passages {
             let mut ids: Vec<u32> = p.has.iter().map(|x| x.0).chain(p.named.iter().copied()).collect();
@@ -889,7 +914,7 @@ impl Engine {
                 let only_mine = what == "ask";
                 let found = tokio::task::spawn_blocking(move || {
                     let ix = e.brain_index(true);
-                    let v: Vec<Passage> = ix.search(&q, 12).into_iter().filter(|f| if only_mine { f.p.mine && f.hits * 5 >= f.of * 3 } else { f.cover >= 0.6 }).take(2).map(|f| f.p.clone()).collect();
+                    let v: Vec<Passage> = ix.search(&q, 12).into_iter().filter(|f| if only_mine { f.p.mine && f.hits * 5 >= f.of * 3 } else { f.cover >= 0.6 }).take(2).map(|f| Passage::clone(f.p)).collect();
                     v
                 })
                 .await
@@ -1206,8 +1231,14 @@ mod tests {
         assert!(best("sister birthday").contains("14 May"));
         assert!(best("faturaları klasöre koy").contains("mavi"), "endings do not matter");
         assert!(best("Zeppelin").is_empty());
-        let all: String = ix.passages.iter().map(|p| p.text.as_str()).collect();
+        let all: String = ix.passages.iter().map(|p| p.text.clone()).collect();
         assert!(!all.contains("nobody") && !all.contains("account") && !all.contains("gizli123") && !all.contains("Short answers"), "{all}");
+        // a changed file is read again, the others are not
+        w("Recipes/Pasta.md", "# Pasta\n\nRavioli with ricotta, a new line that is longer.\n");
+        let ix2 = Index::read(&d, &d.join("phase"), Some(&ix));
+        assert!(!ix2.search("ravioli", 1).is_empty() && ix2.search("carbonara", 1).is_empty() && !ix2.search("domates", 1).is_empty());
+        assert_eq!(ix2.notes, 4);
+        let ix = ix2;
         // nothing changed: the same one
         assert!(Arc::ptr_eq(&ix, &Index::read(&d, &d.join("phase"), Some(&ix))));
         let _ = std::fs::remove_dir_all(&d);
