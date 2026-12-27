@@ -11,12 +11,14 @@
   import LivePane from './LivePane.svelte';
   import StoragePane from './StoragePane.svelte';
   import CommandsPane from './CommandsPane.svelte';
+  import BrainPane from './BrainPane.svelte';
   import WakePane from './WakePane.svelte';
   import SpeakPane from './SpeakPane.svelte';
 
   const TABS: { id: SettingsTab; icon: string; key: Key }[] = [
     { id: 'agent', icon: 'bot', key: 'st_agent' },
     { id: 'commands', icon: 'bolt', key: 'st_commands' },
+    { id: 'brain', icon: 'note', key: 'st_brain' },
     { id: 'live', icon: 'think', key: 'st_live' },
     { id: 'general', icon: 'sliders', key: 'st_general' },
     { id: 'voice', icon: 'mic', key: 'st_voice' },
@@ -27,7 +29,7 @@
 
   type Opt = [string, string];
   type Row = { kind: 'seg'; key: string; label: string; opts: Opt[] } | { kind: 'pick'; key: string; label: string; opts: Opt[] } | { kind: 'sw'; key: string; label: string; def: boolean };
-  let rows = $derived<Record<Exclude<SettingsTab, 'agent' | 'live' | 'storage' | 'commands'>, Row[]>>({
+  let rows = $derived<Record<Exclude<SettingsTab, 'agent' | 'brain' | 'live' | 'storage' | 'commands'>, Row[]>>({
     general: [
       { kind: 'seg', key: 'ui.lang', label: S.tr('s_language'), opts: [['en', 'English'], ['tr', 'Türkçe']] },
       { kind: 'sw', key: 'app.startup', label: S.tr('s_startup'), def: false },
@@ -83,6 +85,8 @@
               <StoragePane />
             {:else if S.settingsTab === 'commands'}
               <CommandsPane />
+            {:else if S.settingsTab === 'brain'}
+              <BrainPane />
             {:else}
               {#if S.settingsTab === 'voice'}<WakePane /><SpeakPane />{/if}
               {#each rows[S.settingsTab] as r (r.key)}

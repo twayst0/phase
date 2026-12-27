@@ -12,7 +12,7 @@ export type Run = 'idle' | 'running' | 'paused' | 'done' | 'error' | 'stopped';
 export type Mic = 'off' | 'arming' | 'listening' | 'transcribing';
 export type Conn = 'connecting' | 'online' | 'offline';
 export type Menu = null | 'connector' | 'settings';
-export type SettingsTab = 'agent' | 'commands' | 'live' | 'general' | 'voice' | 'look' | 'storage';
+export type SettingsTab = 'agent' | 'commands' | 'brain' | 'live' | 'general' | 'voice' | 'look' | 'storage';
 export interface Storage { conversations: number; bytes: number; removed?: { conversations: number; bytes: number } }
 export type LogoMode = 'idle' | 'meter' | 'think' | 'work' | 'settle' | 'error';
 
@@ -387,6 +387,7 @@ class Store {
   startedAt = $state(0);
   confirm = $state<Confirm | null>(null);
   skills = $state<{ folder: string; list: { name: string; title: string; title_tr: string; own: boolean; when: string[] }[] }>({ folder: '', list: [] });
+  brain = $state<{ folder: string; own: boolean; missing: boolean; notes: number; memory: number; always: number; vaults: { name: string; path: string }[] } | null>(null);
   ask = $state<{ question: string; options: string[] } | null>(null);
   result = $state<Result | null>(null);
 
@@ -612,6 +613,7 @@ class Store {
         this.ask = null;
         return;
       case 'skills': this.skills = { folder: String(ev.folder || ''), list: Array.isArray(ev.skills) ? ev.skills : [] }; return;
+      case 'brain': this.brain = { folder: String(ev.folder || ''), own: ev.own !== false, missing: !!ev.missing, notes: +(ev.notes || 0), memory: +(ev.memory || 0), always: +(ev.always || 0), vaults: Array.isArray(ev.vaults) ? ev.vaults : [] }; return;
       case 'dock': host.call('dock', { place: String(ev.place || '') }); return;
       // v1.5: the agent was told "kendini kapat" (its task ends by itself)
       case 'rest': void this.goDeaf(false); return;

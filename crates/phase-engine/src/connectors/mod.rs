@@ -299,7 +299,7 @@ pub(crate) async fn run(e: &Arc<Engine>, cid: &str, task: &str) {
         j.parts.clone()
     };
     log_parts(&parts);
-    let note = [goal.brief().to_string(), e.lang_note(), crate::skills::hint(&e.data_dir, task, e.os()), note, e.route_hint(task)].iter().filter(|n| !n.is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
+    let note = [goal.brief().to_string(), e.lang_note(), crate::skills::hint(&e.data_dir, task, e.os()), e.brain_note(task), note, e.route_hint(task)].iter().filter(|n| !n.is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
     let ctx = run_ctx(e, cid, task_text(task, &parts, &note, &screen));
     log::info!("run: the agent has the task {} ms after it was given", t0.elapsed().as_millis());
     let res = match spare {
@@ -351,7 +351,7 @@ async fn carry_on(e: &Arc<Engine>, kind: CliKind, cid: &str, task: &str, handle:
             let j = e.job.lock();
             (j.goal.clone(), j.parts.clone())
         };
-        let note = [goal.brief().to_string(), e.lang_note(), crate::skills::hint(&e.data_dir, task, e.os()), note].iter().filter(|n| !n.is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
+        let note = [goal.brief().to_string(), e.lang_note(), crate::skills::hint(&e.data_dir, task, e.os()), e.brain_note(task), note].iter().filter(|n| !n.is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
         let ctx = run_ctx(e, cid, task_text(task, &parts, &note, &screen));
         res = match spare {
             Some((s, hot)) => {
@@ -413,7 +413,7 @@ pub(crate) fn early(e: &Arc<Engine>, cid: &str, text: &str) -> bool {
         };
         let screen = e.brief_now(true).await;
         let parts = crate::parts::split(&text);
-        let note = [crate::goal::of(&text).brief().to_string(), e.lang_note(), crate::skills::hint(&e.data_dir, &text, e.os()), note, e.route_hint(&text)].iter().filter(|n| !n.is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
+        let note = [crate::goal::of(&text).brief().to_string(), e.lang_note(), crate::skills::hint(&e.data_dir, &text, e.os()), e.brain_note(&text), note, e.route_hint(&text)].iter().filter(|n| !n.is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
         let ctx = run_ctx(e, &cid, task_text(&text, &parts, &note, &screen));
         let r = in_session(e, s, hot, &ctx, &intake, emitter(e, &cid, Some(intake.clone()))).await;
         // the model's turn is over; is the user's sentence?

@@ -75,6 +75,9 @@ pub enum Quick {
     Say { body: String },
     /// A reminder in `secs`, or at a local (hour, minute); both empty = cancel them all.
     Timer { secs: u64, clock: Option<(u32, u32)>, text: String },
+    /// phase 1.4: something for the notes, or from them (`brain.rs`): "memory" | "always" | "note" |
+    /// "clip" | "ask" | "search" | "me" | "open" | "forget"
+    Brain { what: &'static str, text: String },
 }
 
 /// One Start-menu / desktop shortcut.
@@ -1335,6 +1338,10 @@ pub fn plan_steps(text: &str, idx: &AppIndex, has_handler: &dyn Fn(&str) -> bool
 }
 
 pub fn plan_steps_in(text: &str, idx: &AppIndex, has_handler: &dyn Fn(&str) -> bool, around: &Around) -> Option<Vec<Quick>> {
+    // whatever is in it, it is to be noted and not to be done (phase 1.4)
+    if let Some(q) = crate::brain::plan(text) {
+        return Some(vec![q]);
+    }
     if text.chars().count() > 240 {
         return None;
     }
@@ -1344,6 +1351,9 @@ pub fn plan_steps_in(text: &str, idx: &AppIndex, has_handler: &dyn Fn(&str) -> b
     }
     let mut clauses = raw_clauses(text);
     if clauses.len() <= 1 {
+        if let Some(v) = crate::english::plan(text, around.inside, around.there, &opener(idx, has_handler)) {
+            return Some(v);
+        }
         if let Some(v) = crate::tube::plan(clauses.first().map(|c| c.as_str()).unwrap_or(text), around.known.as_deref(), around.there) {
             return Some(v);
         }
@@ -1369,7 +1379,12 @@ pub fn plan_steps_in(text: &str, idx: &AppIndex, has_handler: &dyn Fn(&str) -> b
         return None;
     }
     let mut steps = Vec::new();
-    for c in &clauses {
+    for (i, c) in clauses.iter().enumerate() {
+        // "tell Mia on Discord I'm late and bring bread": where the message ends is not known, and
+        // half a message must not go out (phase 1.4)
+        if i + 1 < clauses.len() && crate::english::tells(c) {
+            return None;
+        }
         steps.extend(clause_steps(c, &steps, idx, has_handler, around)?);
     }
     Some(steps)
@@ -1404,6 +1419,9 @@ pub(crate) fn clause_steps(c: &str, before: &[Quick], idx: &AppIndex, has_handle
             Quick::App { .. } | Quick::Folder { .. } | Quick::Hotkey { .. } => there = false,
             _ => {}
         }
+    }
+    if let Some(v) = crate::english::plan(c, inside, there, &opener(idx, has_handler)) {
+        return Some(v);
     }
     let plain = plain_verb(c);
     for c in std::iter::once(c).chain(plain.as_deref()) {
@@ -1531,7 +1549,7 @@ pub fn summary(q: &Quick, lang: &str) -> String {
         },
         Quick::Bar { .. } => if tr { "Buradayım.".into() } else { "Here I am.".into() },
         Quick::Volume { percent } => if tr { format!("Ses %{percent}.") } else { format!("Volume {percent} %.") },
-        Quick::Fact { .. } | Quick::Undo | Quick::Time { .. } => String::new(),
+        Quick::Fact { .. } | Quick::Undo | Quick::Time { .. } | Quick::Brain { .. } => String::new(),
         Quick::Tube { what, name, .. } => match (*what, tr) {
             ("channel", true) => format!("{name} kanalı açıldı."),
             ("channel", _) => format!("Opened {name}’s channel."),

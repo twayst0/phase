@@ -121,7 +121,7 @@ async fn mcp_end_to_end_over_a_pipe() {
     // tools/list: Gemini-safe schemas, no outputSchema
     let tools = c.call("tools/list", json!({})).await["result"]["tools"].clone();
     let names: Vec<&str> = tools.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["observe", "act", "screenshot", "find", "windows", "highlight", "status"]);
+    assert_eq!(names, ["observe", "act", "screenshot", "find", "windows", "highlight", "status", "recall", "remember"]);
     let mut problems = vec![];
     for t in tools.as_array().unwrap() {
         assert!(t.get("outputSchema").is_none());

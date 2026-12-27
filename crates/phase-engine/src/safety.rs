@@ -255,6 +255,12 @@ impl Safety {
         v
     }
 
+    /// ctrl+c would stop what runs there instead of copying.
+    pub fn is_terminal(&self, process: &str) -> bool {
+        let p = fold(process.rsplit(['/', '\\']).next().unwrap_or(process));
+        if self.os.windows() { is_terminal(&p) } else { TERMINALS_UNIX.contains(&p.as_str()) }
+    }
+
     pub fn check(&mut self, a: &Action, el: Option<&El>, snap: Option<&Snap>) -> Verdict {
         let mut v = Verdict::new();
         if self.level == "off" {

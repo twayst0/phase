@@ -137,6 +137,7 @@ Bu cümleler hiçbir dil modeline gitmez. phase bunları kendisi bilir ve hemen 
 | Zaman | *saat kaç* · *10 dakika sonra çayı hatırlat* · *kronometre başlat* · *saati göster* |
 | Ufak tefek | *145 çarpı 12* · *ekran görüntüsü al* · *geri al* |
 | YouTube, Spotify, Discord | bir kanala girip son videosunu açmak, şarkı çalmak, birine yazmak |
+| Notların | *şunu aklında tut: kardeşimin doğum günü 14 Mayıs* · *bunu notlarıma ekle* · *notlarımda makarna ara* |
 
 Kendi komutlarını **Ayarlar → Komutlar**'a eklersin: ilkini deyince phase ikincisini yapar.
 
@@ -177,7 +178,18 @@ Tanıdığı istemciler: `antigravity`, `claude-desktop`, `claude-code`, `cursor
 
 Her istemci için adım adım anlatım, denetleme ve sık görülen hatalar: [docs/CONNECT.tr.md](docs/CONNECT.tr.md). Kurulumu yapay zekâna bırakmak istersen yapıştırmalık istemler: [docs/PROMPTS.tr.md](docs/PROMPTS.tr.md).
 
-Ajanın eline geçen araçlar: `observe`, `act`, `find`, `screenshot`, `windows`, `highlight`, `status`.
+Ajanın eline geçen araçlar: `observe`, `act`, `find`, `screenshot`, `windows`, `highlight`, `status`, `recall`, `remember`.
+
+## İkinci beyin
+
+phase'e bir şeyi bir kez söyle, onunla kullandığın bütün ajanlar bilsin:
+
+- *şunu aklında tut: kardeşimin doğum günü 14 Mayıs*
+- *bundan sonra hep kısa cevap ver*
+- *bunu notlarıma ekle*: seçtiğin yazı, hangi sayfadan olduğuyla birlikte
+- *kardeşim hakkında ne biliyorsun*
+
+Hepsi düz Markdown dosyalarından oluşan bir klasörde durur. **Ayarlar → İkinci beyin**'den **Obsidian kasanı** bağlarsan phase kendi notlarında yazanı da bulur; yalnızca kendi açtığı alt klasöre yazar. Claude Code, Codex, Gemini CLI ve öbürleri MCP üzerinden `recall` ve `remember` araçlarıyla aynı hafızayı paylaşır. Notları gizli tutabilir ya da ajanlara tamamen kapatabilirsin: [docs/SECOND-BRAIN.md](docs/SECOND-BRAIN.md) (İngilizce).
 
 ## Beceriler
 

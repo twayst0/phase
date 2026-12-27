@@ -51,7 +51,7 @@ In the examples below, `C:\\Users\\YOU\\AppData\\Local\\Programs\\phase\\phase.e
 ## Is it connected?
 
 1. Restart the client, or refresh its MCP servers. Most of them read the config only at the start.
-2. Its list of servers shows `phase` with seven tools: `observe`, `act`, `find`, `screenshot`, `windows`, `highlight`, `status`.
+2. Its list of servers shows `phase` with nine tools: `observe`, `act`, `find`, `screenshot`, `windows`, `highlight`, `status`, `recall`, `remember`.
 3. Ask it: *Use the phase tool `status`, then `observe`, and tell me which window is in front. Do not click anything.*
 
 If that works, everything works. If phase was not running, it starts by itself; the first call takes a few seconds longer.

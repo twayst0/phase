@@ -765,6 +765,15 @@ impl Engine {
                 }
             }
             "highlight" => self.tool_highlight(args).await,
+            "recall" => {
+                let limit = arg_i64(args, "limit").filter(|l| *l > 0).unwrap_or(5) as usize;
+                let (t, bad) = self.tool_recall(&arg_str(args, "query", ""), limit).await;
+                return Some((vec![text(t)], bad));
+            }
+            "remember" => {
+                let (t, bad) = self.tool_remember(&arg_str(args, "text", ""));
+                return Some((vec![text(t)], bad));
+            }
             "status" => {
                 let c = &self.control;
                 let r = c.reason();
@@ -945,7 +954,7 @@ mod tests {
     #[test]
     fn embedded_tools_are_gemini_safe() {
         let t = tools().as_array().unwrap();
-        assert_eq!(t.len(), 7);
+        assert_eq!(t.len(), 9);
         let mut problems = Vec::new();
         for tool in t {
             assert!(tool.get("outputSchema").is_none());

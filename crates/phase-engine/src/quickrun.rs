@@ -986,6 +986,7 @@ impl Engine {
                     self.undo_known("reminder", crate::undo::Back::Timer(id));
                     return Ok(quick::summary(q, &lang));
                 }
+                Quick::Brain { what, text } => return self.brain_do(what, text, task).await,
                 _ => {}
             }
         }
@@ -1031,7 +1032,7 @@ impl Engine {
                     self.emit("dock", json!({"place": place}));
                     Ok(())
                 }
-                Quick::Fact { .. } | Quick::Time { .. } | Quick::Say { .. } | Quick::Timer { .. } | Quick::Undo => Err(QErr::Failed("not a step of a chain".into())),
+                Quick::Fact { .. } | Quick::Time { .. } | Quick::Say { .. } | Quick::Timer { .. } | Quick::Undo | Quick::Brain { .. } => Err(QErr::Failed("not a step of a chain".into())),
             };
             navigated = true;
             if r.is_err() {

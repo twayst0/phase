@@ -39,6 +39,12 @@ if command -v xwininfo >/dev/null; then
   fi
 fi
 "$bin/phase" selftest --real; say $? "an MCP client reaches the running phase"
+# what one client notes, another one finds
+mcp() { { echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}'; sleep 1
+  echo "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}"; sleep 3; } | "$bin/phase" mcp 2>/dev/null; }
+mcp remember '{"text":"The red folder holds the invoices of the garden club"}' | grep -q "Remembered"; say $? "a client can note something"
+mcp recall '{"query":"garden club invoices"}' | grep -q "red folder"; say $? "the next client finds it"
+find "$PHASE_HOME" -name Memory.md -exec grep -q "red folder" {} \; -print | grep -q .; say $? "it is in a Markdown file"
 "$bin/phase" doctor | grep -E 'Capture|Screen'; [ "${PIPESTATUS[0]}" = 0 ]; say $? "a second program can look at the screen, too"
 "$bin/phase" & second=$!
 for _ in $(seq 100); do kill -0 $second 2>/dev/null || break; sleep 0.2; done

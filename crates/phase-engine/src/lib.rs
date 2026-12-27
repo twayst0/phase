@@ -5,6 +5,7 @@
 //! layer, one event stream — every action shows up live in the UI.
 
 pub mod actions;
+pub mod brain;
 pub mod clients;
 pub mod connectors;
 pub mod control;
@@ -32,6 +33,7 @@ mod aim;
 mod track;
 mod parts;
 mod seek;
+mod english;
 mod routes;
 mod goal;
 mod repeat;
@@ -278,6 +280,8 @@ pub struct Engine {
     pub(crate) conv_lock: Mutex<()>,
     /// v1.4: reminders that are running
     pub(crate) timers: Mutex<Vec<timers::Timer>>,
+    /// phase 1.4: the user's notes (`brain.rs`)
+    pub(crate) brain: Mutex<brain::Shelf>,
     shut: AtomicBool,
 }
 
@@ -380,6 +384,7 @@ impl Engine {
             shots: Mutex::new(Vec::new()),
             conv_lock: Mutex::new(()),
             timers: Mutex::new(Vec::new()),
+            brain: Mutex::new(Default::default()),
             shut: AtomicBool::new(false),
         });
         // the agent's own cursor (the user's mouse stays theirs)
@@ -420,6 +425,8 @@ impl Engine {
                 }
             }
         });
+        // the notes are read before the first task asks for them
+        eng.brain_warm();
         // the agent's model list (cached on disk, refreshed in the background when old)
         connectors::agents::warm(&eng);
         // a warm agent process, ready for the first task; replaced when it has idled too long

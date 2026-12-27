@@ -43,6 +43,8 @@ pub(crate) enum Back {
     Window(WinOp),
     Volume(u8),
     Timer(u64),
+    /// a line in the notes (`brain.rs`)
+    Note,
     /// a browser window that was closed
     Reopen,
     /// nobody knows
@@ -442,6 +444,10 @@ impl Engine {
             Back::Volume(p) => self.quick_volume(*p).await,
             Back::Timer(id) => {
                 self.timer_drop(*id);
+                Ok(())
+            }
+            Back::Note => {
+                self.brain_drop();
                 Ok(())
             }
             Back::Close => self.window_do(after.hwnd, WinOp::Close).await,

@@ -31,6 +31,7 @@ Reports of this kind are especially useful:
 ## What it cannot promise
 
 - The agent is a language model. It can misread a screen or be misled by text on it (prompt injection). The word list behind the confirmations knows English and Turkish; a button in another language may pass without a card. A message sent with Enter, as in most chat apps, never shows one, and neither does moving a file to the Recycle Bin with the Delete key.
+- An agent that was misled can also note something false with `remember`. You see each such note when it is made, it is marked as an agent's, and it never becomes a rule for later tasks; [docs/SECOND-BRAIN.md](docs/SECOND-BRAIN.md) says how to look at the notes and how to switch this off.
 - phase runs with your rights. It can do what you can do, except in windows that run as administrator.
 - "Safety: Off" in the settings switches the checks off, the blocked apps included.
 - Another program that already runs under your account can read phase's token file, as it can read your other files.

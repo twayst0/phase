@@ -51,7 +51,7 @@ Aşağıdaki örneklerde `C:\\Users\\SEN\\AppData\\Local\\Programs\\phase\\phase
 ## Bağlandı mı?
 
 1. İstemciyi yeniden başlat ya da MCP sunucularını yenile. Çoğu, ayarı yalnızca açılışta okur.
-2. Sunucu listesinde `phase` ve yedi aracı görünür: `observe`, `act`, `find`, `screenshot`, `windows`, `highlight`, `status`.
+2. Sunucu listesinde `phase` ve dokuz aracı görünür: `observe`, `act`, `find`, `screenshot`, `windows`, `highlight`, `status`, `recall`, `remember`.
 3. Ona şunu sor: *phase'in `status` aracını, sonra `observe` aracını kullan ve öndeki pencerenin hangisi olduğunu söyle. Hiçbir şeye tıklama.*
 
 Bu çalışıyorsa hepsi çalışıyordur. phase kapalıysa kendiliğinden açılır; ilk çağrı birkaç saniye uzun sürer.

@@ -1,5 +1,11 @@
 # Changelog
 
+## phase 1.4
+
+- **A second brain.** Say "remember that …", "from now on …", "note this", and phase keeps it in plain Markdown files. Connect your Obsidian vault in Settings → Second brain and it finds what is in your own notes, too; it writes only into a subfolder of its own. All of this works without a language model.
+- **One memory for all your agents.** Two new MCP tools: `recall` searches the notes, `remember` adds a line. What you told Claude Code, Codex knows, too. You can switch it off, and keep single notes private: [docs/SECOND-BRAIN.md](docs/SECOND-BRAIN.md).
+- **Spotify, YouTube and Discord in English.** "Play Blinding Lights by The Weeknd on Spotify", "play the latest video by Veritasium on YouTube", "message Mia on Discord: I'm late" no longer need an agent. So far this worked in Turkish only.
+
 ## phase 1.3
 
 - **Several monitors.** phase works on the monitor the window in front is on, and follows it to another one. An agent can look at each of them (`observe` with `monitor`), click there, drag from one to the other and move a window over; you can say "move the window to the other screen". On Windows, macOS and Linux with X11; in a Wayland session phase still sees one monitor. Tried by automatic tests with a virtual second monitor; two real ones with different scaling were not tried yet.

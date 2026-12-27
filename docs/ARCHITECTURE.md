@@ -52,8 +52,8 @@ Files: `phase-app/src/{mcp_cmd,server,state}.rs`, `phase-engine/src/mcp.rs`.
 
 1. **Words arrive.** The recogniser sends the sentence again with every new word.
 2. **Early steps** (`lead.rs`). As soon as a part is complete, because the next one has begun, phase does it if it only opens something: an app, a site, a folder, a search, a video. A part must have been heard twice in the same way, since recognisers change their minds. Nothing that sends, types, closes or deletes is done early.
-3. **Does phase know it?** (`instant.rs`, `quick.rs`, `tube.rs`, `seek.rs`). Whole sentences are compared with known ones: keys, scrolling, volume, clock, reminders, then apps, folders and sites (Turkish and English), then YouTube, Spotify and Discord (Turkish so far). If every part is known, no model is asked.
-4. **Otherwise the agent gets it** (`connectors/`), with the list of its parts (`parts.rs`), a picture of the screen (`brief.rs`), fitting skills (`skills.rs`), and the steps of a similar earlier task (`routes.rs`).
+3. **Does phase know it?** (`brain.rs`, `instant.rs`, `quick.rs`, `tube.rs`, `seek.rs`, `english.rs`). First whether it is something to remember: then nothing in it is a command. After that whole sentences are compared with known ones: keys, scrolling, volume, clock, reminders, then apps, folders and sites (Turkish and English), then YouTube, Spotify and Discord. If every part is known, no model is asked.
+4. **Otherwise the agent gets it** (`connectors/`), with the list of its parts (`parts.rs`), a picture of the screen (`brief.rs`), fitting skills (`skills.rs`), what the user's notes have about it (`brain.rs`), and the steps of a similar earlier task (`routes.rs`).
 5. **The agent calls `act`.** phase carries out the batch and returns the new view. This repeats until the agent calls `done`.
 6. **Is it really over?** (`goal.rs`). "Until I say stop" and "until you win" have an end of their own; a `done` that comes too early is not accepted.
 

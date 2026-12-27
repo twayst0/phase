@@ -136,7 +136,8 @@ These sentences never reach a language model. phase knows them itself and does t
 | Sound and music | *volume up* · *set volume to 30 percent* · *mute* · *next song* |
 | Time | *what time is it* · *remind me in 10 minutes to check the oven* · *start a stopwatch* · *show the clock* |
 | Small things | *take a screenshot* · *undo* |
-| Inside YouTube, Spotify, Discord | a channel's newest video, a song, a message. In Turkish so far; in English your agent does these |
+| Inside YouTube, Spotify, Discord | *play Blinding Lights by The Weeknd on Spotify* · *play the latest video by Veritasium on YouTube* · *message Mia on Discord: I'm late* |
+| Your notes | *remember that my sister's birthday is 14 May* · *note this* · *search my notes for pasta* |
 
 Your own commands go into **Settings → Commands**: when you say the first thing, phase does the second.
 
@@ -177,7 +178,18 @@ It knows `antigravity`, `claude-desktop`, `claude-code`, `cursor`, `gemini-cli`,
 
 Step by step for each client, with checks and typical errors: [docs/CONNECT.md](docs/CONNECT.md). If you would rather let your AI do it, [docs/PROMPTS.md](docs/PROMPTS.md) has prompts to paste.
 
-The tools an agent gets: `observe`, `act`, `find`, `screenshot`, `windows`, `highlight`, `status`.
+The tools an agent gets: `observe`, `act`, `find`, `screenshot`, `windows`, `highlight`, `status`, `recall`, `remember`.
+
+## Second brain
+
+Tell phase something once, and every agent you use with it knows it:
+
+- *remember that my sister's birthday is 14 May*
+- *from now on, answer me in short sentences*
+- *note this*: the words you selected, with the page they are from
+- *what do you know about my sister?*
+
+It is a folder of plain Markdown files. Connect your **Obsidian vault** in **Settings → Second brain**, and phase finds what is in your own notes, too; it writes only into a subfolder of its own. Over MCP, Claude Code, Codex, Gemini CLI and the others share the same memory with the tools `recall` and `remember`. You can keep notes private or switch it off for agents: [docs/SECOND-BRAIN.md](docs/SECOND-BRAIN.md).
 
 ## Skills
 

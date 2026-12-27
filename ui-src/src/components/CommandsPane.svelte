@@ -37,6 +37,8 @@
        ['Search', 'search YouTube for lofi · search Google for the weather'],
        ['Window', 'close the window · minimize · show desktop'],
        ['Computer', 'take a screenshot · screenshot of this window · lock the computer'],
+       ['Music', 'play Daft Punk on Spotify · play lofi hip hop on YouTube · next song'],
+       ['Chat', 'message Mia on Discord: I’m late · open my chat with Mia on Discord'],
        ['Ask', 'what time is it · 145 x 12'],
        ['Time', 'show the clock · start the stopwatch · how long has it been · set a timer for 5 minutes · how much time is left'],
        ['phase', 'move yourself to the top right']]);

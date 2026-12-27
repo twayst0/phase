@@ -21,11 +21,12 @@ When a task goes to an agent, phase gives it:
 - the title of the window in front, the titles of the open windows, the elements in the front window with their names and values, and the text read from the picture;
 - screenshots of the monitor phase works on (with several: the one the window in front is on, or another one the agent asks for);
 - the names of apps in your Start menu, up to 90, so that it finds the one you mean;
-- the skills that fit the task, and the steps of a similar earlier task.
+- the skills that fit the task, and the steps of a similar earlier task;
+- from your [second brain](SECOND-BRAIN.md): what you said should hold for every task, and at most a few short passages of your notes that fit this one. If you connected an Obsidian vault or another folder, they can come from any note in it. Off: Settings → Second brain → *Agents may use my notes*.
 
 All of this goes through the agent's own program (Antigravity CLI, Claude Code, Codex, Gemini CLI) to its provider. What the provider keeps, and whether it learns from it, depends on your plan and your settings there. phase cannot change that.
 
-The same is true for an MCP client that uses phase from outside: what `observe`, `act`, `find`, `windows` and `screenshot` return goes to the model of that client.
+The same is true for an MCP client that uses phase from outside: what `observe`, `act`, `find`, `windows`, `screenshot` and `recall` return goes to the model of that client.
 
 So close what nobody should see before you give an agent a task. phase does not black out parts of the picture. It never reads what stands in a password field, and it asks before typing into one.
 
@@ -52,6 +53,7 @@ The *natural voice* is an online voice of Microsoft Edge: the text of the answer
 |---|---|
 | `%APPDATA%\phase\prefs.json` | settings, your own commands |
 | `%APPDATA%\phase\skills\` | your skills |
+| `%APPDATA%\phase\brain\`, or `phase` in the folder you chose | what you told phase to remember, your notes |
 | `%APPDATA%\phase\routes.json` | steps of earlier tasks, at most 60, so that they go faster next time |
 | `%APPDATA%\phase\timers.json` | reminders and timers |
 | `%APPDATA%\phase\engine.json`, `engine.token` | how `phase.exe mcp` finds the running phase; new at every start |
@@ -65,6 +67,12 @@ On Linux `%APPDATA%\phase` is `~/.config/phase` and `%LOCALAPPDATA%\phase` is `~
 **The logs contain what you said**, window titles, and names of elements phase clicked. They never leave your PC by themselves. Read them before you attach them to an issue.
 
 To forget everything, quit phase and delete both `phase` folders.
+
+## Your notes
+
+phase reads the Markdown files in its own folder or in the one you chose, keeps an index of them in memory only, and searches them on your PC. It never reads notes tagged `#private` or with `phase: no` at the top, folders called `private` and hidden folders, and leaves out lines that look like a password, a key or a card number. That goes by the looks of a line and can miss one, so keep secrets elsewhere.
+
+To list your vaults in the settings, phase reads Obsidian's own list of them (`obsidian.json`), when you open that page. *Note this* copies what is selected by way of the clipboard and puts back the text that was on it. Of a page's address it keeps what stands before the `?`, except for YouTube videos and Hacker News posts.
 
 ## The local server
 

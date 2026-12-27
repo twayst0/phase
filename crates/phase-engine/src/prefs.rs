@@ -62,6 +62,10 @@ pub struct Prefs {
     pub startup: bool,
     /// phase 1: the time of day stands on the screen.
     pub clock: bool,
+    /// phase 1.4: the folder with the user's notes ("" = phase's own).
+    pub brain_folder: String,
+    /// phase 1.4: agents may look things up in the notes, and add to them.
+    pub brain_share: bool,
 }
 
 /// One spoken name: letters, digits and spaces, at most 24 characters.
@@ -117,6 +121,8 @@ impl Default for Prefs {
             speak: "natural".into(),
             startup: false,
             clock: false,
+            brain_folder: String::new(),
+            brain_share: true,
         }
     }
 }
@@ -135,8 +141,8 @@ fn choice(key: &str) -> Option<&'static [&'static str]> {
     })
 }
 
-const BOOL_KEYS: [&str; 14] =
-    ["ui.clock", "app.startup", "voice.wake", "shot.copy", "ui.live", "voice.deaf_hides", "ui.cursor", "ui.auto_compact", "voice.auto_submit", "ui.cursor_labels", "agent.quick", "agent.answers", "agent.warm", "input.ghost"];
+const BOOL_KEYS: [&str; 15] =
+    ["brain.share", "ui.clock", "app.startup", "voice.wake", "shot.copy", "ui.live", "voice.deaf_hides", "ui.cursor", "ui.auto_compact", "voice.auto_submit", "ui.cursor_labels", "agent.quick", "agent.answers", "agent.warm", "input.ghost"];
 const STR_KEYS: [&str; 11] = [
     "voice.speak",
     "voice.wake_name",
@@ -226,6 +232,8 @@ impl Prefs {
             ("voice.speak".into(), json!(self.speak)),
             ("app.startup".into(), json!(self.startup)),
             ("ui.clock".into(), json!(self.clock)),
+            ("brain.folder".into(), json!(self.brain_folder)),
+            ("brain.share".into(), json!(self.brain_share)),
         ]
     }
 
@@ -265,6 +273,8 @@ impl Prefs {
                 "voice.speak" => self.speak = v.as_str().unwrap_or("natural").to_string(),
                 "app.startup" => self.startup = v.as_bool().unwrap_or(false),
                 "ui.clock" => self.clock = v.as_bool().unwrap_or(false),
+                "brain.folder" => self.brain_folder = v.as_str().unwrap_or("").into(),
+                "brain.share" => self.brain_share = v.as_bool().unwrap_or(true),
                 "shot.copy" => self.shot_copy = v.as_bool().unwrap_or(true),
                 "agent.models" => {
                     if let Some(m) = v.as_object() {
@@ -285,6 +295,11 @@ pub fn validate(values: &Value) -> Map<String, Value> {
         if k == "voice.commands" {
             if v.is_array() {
                 out.insert(k.clone(), commands_json(&commands_of(v)));
+            }
+        } else if k == "brain.folder" {
+            // (whether it can be used is asked again when it is: a stick may be out)
+            if let Some(s) = v.as_str().map(str::trim).filter(|s| s.chars().count() <= 400 && !s.contains(['\n', '\0'])) {
+                out.insert(k.clone(), json!(s));
             }
         } else if k == "voice.wake_heard" {
             if let Some(a) = v.as_array() {

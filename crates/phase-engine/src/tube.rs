@@ -232,7 +232,7 @@ fn owner(raw: &[&str]) -> Option<String> {
     Some(v.join(" "))
 }
 
-fn search(name: &str, browser: Option<String>) -> Quick {
+pub(crate) fn search(name: &str, browser: Option<String>) -> Quick {
     // small letters: the results' title differs from the channel's own then
     let q = name.to_lowercase().replace('\u{307}', "");
     Quick::Site { label: format!("YouTube: “{name}”"), url: format!("youtube.com/results?search_query={}", crate::instant::encode(&q)), browser }

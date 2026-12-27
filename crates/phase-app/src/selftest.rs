@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 
-pub const REQUIRED_TOOLS: [&str; 7] = ["observe", "act", "find", "screenshot", "windows", "highlight", "status"];
+pub const REQUIRED_TOOLS: [&str; 9] = ["observe", "act", "find", "screenshot", "windows", "highlight", "status", "recall", "remember"];
 const FORBIDDEN: [&str; 9] = ["anyOf", "oneOf", "allOf", "$ref", "$defs", "definitions", "title", "default", "additionalProperties"];
 
 /// Gemini / Antigravity-safe schema lint. Returns the problems found (empty = OK).

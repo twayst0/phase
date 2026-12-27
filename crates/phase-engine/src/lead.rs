@@ -106,6 +106,9 @@ impl Engine {
 
     /// The steps `text` begins with that may be done now.
     fn lead_steps(&self, text: &str) -> Vec<Quick> {
+        if crate::brain::begins(text) {
+            return vec![];
+        }
         let idx = self.app_index();
         let b = self.backend.clone();
         let has = |s: &str| b.has_url_handler(s);

@@ -272,6 +272,25 @@ pub(crate) async fn handle(e: &Engine, msg: Value) -> Option<Value> {
                 None
             }
         },
+        // phase 1.4: the notes in the settings
+        "brain" => {
+            let e = e.arc();
+            tokio::task::spawn_blocking(move || e.brain_state()).await.ok()
+        }
+        "brain_open" => {
+            let _ = e.brain_do("open", "", "").await;
+            None
+        }
+        "brain_use" => {
+            let dir = msg.get("folder").and_then(|f| f.as_str()).unwrap_or("").trim().trim_matches('"').to_string();
+            if !dir.is_empty() && !crate::brain::usable(&dir) {
+                return error("brain_folder", e.say("That folder cannot be used. It has to exist, and be neither a whole drive nor your home folder.", "Bu klasör kullanılamaz. Var olmalı; bütün bir disk ya da kullanıcı klasörünün kendisi olamaz."));
+            }
+            e.apply_settings(&json!({"brain.folder": dir}));
+            e.emit_hello();
+            let e = e.arc();
+            tokio::task::spawn_blocking(move || e.brain_state()).await.ok()
+        }
         "answer" => {
             // v1.2: the answer to the agent's `ask` question (typed, spoken or a chip)
             if let Some(tx) = e.ask_tx.lock().take() {
@@ -552,6 +571,10 @@ impl Engine {
         if quick_on {
             if let Some(steps) = self.plan_all(text) {
                 return say("quick", crate::quick::patience(&steps));
+            }
+            // "note that Spotify …": nothing of it is done before the last word
+            if crate::brain::begins(text) {
+                return say("quick", 0);
             }
             let idx = self.app_index();
             let b = self.backend.clone();
